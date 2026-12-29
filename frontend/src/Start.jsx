@@ -1,0 +1,45 @@
+import React from 'react'
+import Terrain from './Terrain'
+import {Daybreak} from './Appearance'
+import './start.css'
+
+export default function Start({busy,error,loadURL,chooseFolder,input}) {
+  return <section className="start">
+    <div className="identity">
+      <Terrain name="DevIntel"/>
+      <Daybreak/>
+      <div className="eyebrow">DEVINTEL / CODE EXPLORER</div>
+      <h1>Explore your<br/>codebase<span>.</span></h1>
+      <p>Trace imports, find definitions and ask questions with source references.</p>
+    </div>
+    <form className="composer" onSubmit={event=>{
+      event.preventDefault()
+      const {url,ref,scope}=event.currentTarget.elements
+      loadURL(url.value,ref.value,scope.value)
+    }}>
+      <label htmlFor="start-url">Public GitHub repository</label>
+      <div className="import-line">
+        <input id="start-url" ref={input} name="url" type="url" required autoComplete="off"
+          placeholder="https://github.com/owner/repository" disabled={!!busy}/>
+        <button className="primary" disabled={!!busy}>Index repository <span aria-hidden>→</span></button>
+      </div>
+      <details>
+        <summary>Branch, commit or subfolder</summary>
+        <div className="import-line">
+          <input name="ref" aria-label="Branch or commit" placeholder="Default branch" maxLength={150}/>
+          <input name="scope" aria-label="Subfolder" placeholder="Subfolder (optional)" maxLength={300}/>
+        </div>
+      </details>
+      {error && <p role="alert">{error}</p>}
+      {busy && <p role="status">{busy}</p>}
+    </form>
+    <div className="local-import">
+      <button className="outline" onClick={chooseFolder} disabled={!!busy}>
+        <svg aria-hidden viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z"/></svg>
+        Open local folder
+      </button>
+      <p>Local search stays in this tab. AI is optional.</p>
+    </div>
+    <p className="bounds">Up to 120 supported files per import, 128 KB each. For larger projects, select a subfolder.</p>
+  </section>
+}

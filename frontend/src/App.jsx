@@ -1,464 +1,649 @@
-import { useEffect, useMemo, useState } from "react";
-import axios from "axios";
-import ReactMarkdown from "react-markdown";
+import {serverEnabled, selectedAnswer} from './server';
+import Saved from './Saved';
+import Help from './Help.jsx';
+import {ThemeSwitch, Daybreak} from './Appearance';
+import Terrain from './Terrain';
+import Impact from './Impact';
+import {permalink} from './graph.js';
+import React, { useState, useEffect, useRef } from 'react';
+import Markdown from 'react-markdown';
+import Start from './Start';
+import { folder, github, rank, ask, language } from './workspace';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api";
-const SESSION_STORAGE_KEY = "devintel_session_history";
-
-const tabs = [
-  { id: "ingest", label: "Ingest Repo", icon: "01" },
-  { id: "query", label: "Ask AI", icon: "02" },
-  { id: "debug", label: "Debug Help", icon: "03" },
-];
-
-function extractErrorMessage(error, fallbackMessage) {
-  const detail = error?.response?.data?.detail;
-  if (typeof detail === "string" && detail.trim()) return detail;
-  if (Array.isArray(detail) && detail.length > 0) {
-    const first = detail[0];
-    if (typeof first === "string") return first;
-    if (typeof first?.msg === "string") return first.msg;
-  }
-  if (typeof error?.response?.data?.error === "string" && error.response.data.error.trim()) {
-    return error.response.data.error;
-  }
-  return fallbackMessage;
-}
-
-function safeParseHistory(raw) {
-  try {
-    const parsed = JSON.parse(raw || "[]");
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function createSessionId() {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
-  const values = new Uint8Array(16);
-  if (globalThis.crypto?.getRandomValues) {
-    globalThis.crypto.getRandomValues(values);
-  } else {
-    values.forEach((_, index) => {
-      values[index] = Math.floor(Math.random() * 256);
-    });
-  }
-  values[6] = (values[6] & 0x0f) | 0x40;
-  values[8] = (values[8] & 0x3f) | 0x80;
-  const hex = Array.from(values, (value) => value.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
-function ScoreSparkline({ scores }) {
-  if (!scores.length) return null;
-  const width = 320;
-  const height = 86;
-  const min = Math.min(...scores);
-  const max = Math.max(...scores);
-  const spread = max - min || 1;
-  const points = scores
-    .map((score, index) => {
-      const x = (index / Math.max(scores.length - 1, 1)) * width;
-      const y = height - ((score - min) / spread) * height;
-      return `${x},${y}`;
-    })
-    .join(" ");
-
+const paths = {
+  Impact:'M4 4h6v6H4zM14 14h6v6h-6zM7 10v7h7M14 7h6M17 4v6',
+  Overview: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  Files: 'M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z',
+  History: 'M3 11a9 9 0 1 1 2 7M3 4v7h6M12 7v6l4 2',
+  Search: 'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M16 16l6 6',
+  Repository: 'M5 17V4q0-2 2-2h12v20H7a3 3 0 0 1 0-6h12M9 6h6',
+  Key: 'M14 3a6 6 0 1 1-2 11L5 21H2v-4l7-7a6 6 0 0 1 5-7M16 7h.1',
+  Add: 'M12 5v14M5 12h14',
+  Close: 'M5 5l14 14M19 5 5 19',
+  Arrow: 'M12 20V4M5 11l7-7 7 7',
+  Code: 'M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16',
+  Next: 'M9 6l6 6-6 6',
+  AI: 'M10 4Q10 13 1 13Q10 13 10 22Q10 13 19 13Q10 13 10 4ZM19 1v6M16 4h6',
+  Download: 'M12 2v13M6 10l6 6 6-6M3 16v5h18v-5',
+};
+function Icon({ name, size = 18 }) {
   return (
-    <div className="sparkline-wrap">
-      <svg viewBox={`0 0 ${width} ${height}`} className="sparkline" preserveAspectRatio="none">
-        <polyline points={points} />
-      </svg>
-    </div>
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d={paths[name]} />
+    </svg>
+  );
+}
+const palette = Array.from({length:6}, (_,i) => 'var(--lang-'+i+')');
+const prompts = [
+  'Explain the architecture',
+  'How does authentication work?',
+  'Find database queries',
+];
+function Modal({ title, close, children }) {
+  const ref = useRef();
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      onCancel={e => {
+        e.preventDefault();
+        close();
+      }}
+    >
+      <header>
+        <h2>{title}</h2>
+        <button aria-label="Close" onClick={close}>
+          <Icon name="Close" />
+        </button>
+      </header>
+      {children}
+    </dialog>
   );
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState("ingest");
-  const [theme, setTheme] = useState(() => localStorage.getItem("devintel_theme") || "dark");
-  const [geminiApiKey, setGeminiApiKey] = useState("");
-  const [sessionId] = useState(createSessionId);
-  const [repoUrl, setRepoUrl] = useState("");
-  const [currentRepo, setCurrentRepo] = useState("");
-  const [question, setQuestion] = useState("");
-  const [errorText, setErrorText] = useState("");
-  const [codeSnippet, setCodeSnippet] = useState("");
-  const [loading, setLoading] = useState({ ingest: false, query: false, debug: false });
-  const [statusCard, setStatusCard] = useState({
-    kind: "info",
-    message: "Connect your backend and start exploring code intelligence.",
-  });
-  const [queryResult, setQueryResult] = useState(null);
-  const [debugResult, setDebugResult] = useState("");
-  const [history, setHistory] = useState(() =>
-    safeParseHistory(localStorage.getItem(SESSION_STORAGE_KEY))
+  const [save, setSave] = useState(false);
+  const [repo, setRepo] = useState({files:[]});
+  const [page, go] = useState('Overview');
+  const [modal, show] = useState('');
+  const [key, setKey] = useState('');
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('');
+  const [history, setHistory] = useState([]);
+  const [current, setCurrent] = useState(null);
+  const [source, open] = useState(null);
+  const [busy, wait] = useState('');
+  const [error, warn] = useState('');
+  const [mode, setMode] = useState('Ask');
+  const input = useRef(null);
+  const picker = useRef(null);
+  const { files } = repo;
+  const stats = {};
+  let total = 0;
+  for (const f of files) {
+    const count = f.text.split('\n').length;
+    total += count;
+    const lang = language(f.path);
+    stats[lang] = (stats[lang] || 0) + count;
+  }
+  const languages = Object.entries(stats).sort((a, b) => b[1] - a[1]);
+  const visible = files.filter(f =>
+    f.path.toLowerCase().includes(filter.toLowerCase())
   );
-
-  const canUseGemini = useMemo(() => Boolean(geminiApiKey.trim()), [geminiApiKey]);
-  const hasIndexedRepo = useMemo(() => Boolean(currentRepo), [currentRepo]);
-  const canQuery = useMemo(
-    () => Boolean(question.trim() && canUseGemini && hasIndexedRepo),
-    [question, canUseGemini, hasIndexedRepo]
-  );
-  const canDebug = useMemo(
-    () => Boolean(errorText.trim() && canUseGemini && hasIndexedRepo),
-    [errorText, canUseGemini, hasIndexedRepo]
-  );
-  const canIngest = useMemo(() => Boolean(repoUrl.trim()), [repoUrl]);
-  const filteredHistory = useMemo(
-    () => history.filter((entry) => (currentRepo ? entry.repoUrl === currentRepo : true)).slice(0, 10),
-    [currentRepo, history]
-  );
-  const averageScore = useMemo(() => {
-    if (!filteredHistory.length) return 0;
-    return filteredHistory.reduce((sum, item) => sum + (Number(item.score) || 0), 0) / filteredHistory.length;
-  }, [filteredHistory]);
-  const scoreSeries = useMemo(
-    () => filteredHistory.slice().reverse().map((entry) => Number(entry.score) || 0),
-    [filteredHistory]
-  );
-
-  const setTabLoading = (tab, value) => {
-    setLoading((prev) => ({ ...prev, [tab]: value }));
-  };
-
-  const setSuccess = (message) => setStatusCard({ kind: "success", message });
-  const setFailure = (message) => setStatusCard({ kind: "error", message });
-  const sessionHeaders = { "X-DevIntel-Session-ID": sessionId };
-  const geminiHeaders = {
-    ...sessionHeaders,
-    "X-Gemini-API-Key": geminiApiKey.trim(),
-  };
-  const appendHistory = (entry) => {
-    setHistory((prev) => [entry, ...prev].slice(0, 50));
-  };
-
   useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-    localStorage.setItem("devintel_theme", theme);
-  }, [theme]);
-
-  useEffect(() => {
-    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(history));
-  }, [history]);
-
-  useEffect(() => {
-    const checkBackendConnection = async () => {
-      try {
-        const response = await axios.get(`${API_BASE}/`);
-        setStatusCard({
-          kind: "success",
-          message: response.data?.message || "Backend connected successfully.",
-        });
-      } catch {
-        setStatusCard({
-          kind: "error",
-          message: "Backend is not reachable. Start backend server on the configured API URL.",
-        });
+    function shortcut(e) {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'k' && !modal) {
+        e.preventDefault();
+        go('Overview');
+        requestAnimationFrame(() => input.current?.focus());
       }
-    };
-
-    checkBackendConnection();
-  }, []);
-
-  const handleIngest = async (event) => {
-    event.preventDefault();
-    if (!canIngest) return;
-
-    setTabLoading("ingest", true);
-    setQueryResult(null);
-    setDebugResult("");
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [modal]);
+  function change(next) {
+    setRepo(next);
+    window.scrollTo(0,0);
+    setSave(false);
+    setCurrent(null);
+    setHistory([]);
+    setFilter('');
+    setQuery('');
+    go('Overview');
+    show('');
+    warn('');
+  }
+  async function load(promise) {
+    wait('Reading source files…');
+    warn('');
     try {
-      const normalizedRepoUrl = repoUrl.trim();
-      const response = await axios.post(`${API_BASE}/ingest`, { repo_url: normalizedRepoUrl }, {
-        headers: sessionHeaders,
-      });
-      setSuccess(response.data?.message || "Repository indexed successfully.");
-      setCurrentRepo(normalizedRepoUrl);
-      setRepoUrl("");
-      setActiveTab("query");
-    } catch (error) {
-      setFailure(extractErrorMessage(error, "Could not index repository. Check backend logs."));
+      change(await promise);
+    } catch (e) {
+      warn(e.message);
     } finally {
-      setTabLoading("ingest", false);
+      wait('');
+    }
+  }
+  function search(q) {
+    if (!q.trim()) return;
+    const hits = rank(files, q);
+    const result = { q, mode, hits, selected: hits.slice(0,5).map(h=>h.file.path), id: crypto.randomUUID() };
+    setHistory(h => [result, ...h].slice(0, 25));
+    setCurrent(result);
+    go('Search');
+    warn('');
+  }
+  function toggle(path) {
+    const selected = current.selected.includes(path)
+      ? current.selected.filter(p=>p!==path) : [...current.selected,path];
+    const next = {...current,selected};
+    setCurrent(next);
+    setHistory(items=>items.map(h=>h.id===next.id?next:h));
+  }
+  async function generate() {
+    if (!key) {
+      show('Gemini key');
+      return;
+    }
+    wait('Generating answer…');
+    warn('');
+    try {
+      const hits = current.hits.filter(h=>current.selected.includes(h.file.path));
+      const result = serverEnabled
+        ? await selectedAnswer(key,current,hits,save)
+        : {answer:await ask(key,current.mode+' — '+current.q,hits)};
+      const updated = { ...current, used:hits.map(h=>h.file.path), ...result };
+      setHistory(h => h.map(item => (item.id === updated.id ? updated : item)));
+      setCurrent(c => (c?.id === updated.id ? updated : c));
+    } catch (e) {
+      warn(e.message);
+    } finally {
+      wait('');
+    }
+  }
+  function view(hit) {
+    open(hit);
+    show('Source');
+    requestAnimationFrame(() =>
+      document.querySelector('dialog mark')?.scrollIntoView({ block: 'center' })
+    );
+  }
+  function download() {
+    const body = '# '+repo.name+' '+(repo.sha || '')+'\n\n'+ history
+      .map(
+        h =>
+          '## ' +
+          h.q +
+          '\n\n' +
+          (h.answer || '') +
+          '\n\n' +
+          h.hits.filter(x=>(h.used || h.selected).includes(x.file.path))
+            .slice(0, 5)
+            .map(x => '- ' + x.file.path + ':' + x.line)
+            .join('\n')
+      )
+      .join('\n\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([body], { type: 'text/markdown' }));
+    a.download = 'devintel-notes.md';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  const close = () => {
+    if (!busy) {
+      show('');
+      warn('');
     }
   };
-
-  const handleQuery = async (event) => {
-    event.preventDefault();
-    if (!canQuery) return;
-
-    setTabLoading("query", true);
-    try {
-      const normalizedQuestion = question.trim();
-      const response = await axios.post(`${API_BASE}/query`, { q: normalizedQuestion }, {
-        headers: geminiHeaders,
-      });
-      if (response.data?.error) {
-        setFailure(response.data.error);
-        return;
-      }
-      const resultScore = Number(response.data?.score) || 0;
-      setQueryResult(response.data);
-      appendHistory({
-        id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`,
-        repoUrl: currentRepo || "unspecified",
-        question: normalizedQuestion,
-        score: resultScore,
-        createdAt: new Date().toISOString(),
-      });
-      setSuccess("AI response generated with relevance score.");
-    } catch (error) {
-      setFailure(extractErrorMessage(error, "Query failed. Please check backend status and API quota."));
-    } finally {
-      setTabLoading("query", false);
-    }
-  };
-
-  const handleDebug = async (event) => {
-    event.preventDefault();
-    if (!canDebug) return;
-
-    setTabLoading("debug", true);
-    try {
-      const response = await axios.post(`${API_BASE}/debug`, {
-        error: errorText.trim(),
-        code: codeSnippet,
-      }, {
-        headers: geminiHeaders,
-      });
-      setDebugResult(response.data?.result || "No debug guidance received.");
-      setSuccess("Debug intelligence generated.");
-    } catch (error) {
-      setFailure(extractErrorMessage(error, "Debug request failed. Please check backend status and API quota."));
-    } finally {
-      setTabLoading("debug", false);
-    }
-  };
-
+  const errorBox = error && <p role="alert">{error}</p>;
   return (
-    <main className="page-shell" data-theme={theme}>
-      <div className="ambient ambient-a" />
-      <div className="ambient ambient-b" />
-      <div className="ambient ambient-c" />
+    <>
+      <aside>
+        <strong className="brand">
+          <i>
+            <svg viewBox="0 0 36 32" width="35" height="32" fill="currentColor"><path d="M0 27 12 5h7L7 27zm11 0L23 5h5l8 11-8 11h-8l8-11-2-3-8 14z"/></svg>
+          </i>
+          DevIntel
+        </strong>
 
-      <section className="glass-panel">
-        <header className="hero">
-          <div className="hero-top">
-            <p className="badge">DevIntel Studio</p>
+        {files.length>0 && <nav>
+          {['Overview', 'Files', 'Impact', 'History'].map(name => (
             <button
-              type="button"
-              className="theme-toggle"
-              onClick={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
+              key={name}
+              className={page === name ? 'active' : ''}
+              onClick={() => go(name)}
             >
-              {theme === "dark" ? "Light Mode" : "Dark Mode"}
-            </button>
-          </div>
-          <h1>Modern AI Workspace for Your Backend</h1>
-          <p className="subtitle">
-            Ingest repositories, ask precise technical questions, and debug faster with a sleek interactive workflow.
-          </p>
-        </header>
-
-        <nav className="tab-grid">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              className={`tab-btn ${activeTab === tab.id ? "active" : ""}`}
-              onClick={() => setActiveTab(tab.id)}
-            >
-              <span>{tab.icon}</span>
-              {tab.label}
+              <Icon name={name} />
+              {name}
             </button>
           ))}
-        </nav>
+        </nav>}
+        <div className="bottom">
+          <ThemeSwitch/>
 
-        <section className="credential-panel" aria-labelledby="gemini-key-heading">
-          <div>
-            <p className="credential-eyebrow">Bring your own key</p>
-            <h2 id="gemini-key-heading">Google Gemini API key</h2>
-            <p>
-              Used only for this tab&apos;s AI requests. DevIntel does not save it in browser storage,
-              a database, or the repository index.
-            </p>
-          </div>
-          <div className="credential-controls">
-            <label htmlFor="geminiApiKey">Gemini API key</label>
-            <div className="key-input-row">
+          <button className="key-control" aria-label={key ? 'Manage key' : 'Gemini key'} onClick={() => show('Gemini key')}>
+            <Icon name="Key" />
+            <span>{key ? 'Manage key' : 'Gemini key'}</span>
+            <b className={key ? 'green' : ''} />
+          </button>
+          {files.length>0 && <button
+            className="primary"
+            disabled={!!busy}
+            onClick={() => {
+              warn('');
+              show('Add repository');
+            }}
+          >
+            <Icon name="Add" />
+            Add repository
+          </button>}
+        </div>
+      </aside>
+      <main>
+
               <input
-                id="geminiApiKey"
-                type="password"
-                value={geminiApiKey}
-                onChange={(event) => setGeminiApiKey(event.target.value)}
-                placeholder="Paste your Gemini API key"
-                autoComplete="off"
-                spellCheck="false"
+                hidden
+                ref={picker}
+                type="file"
+                webkitdirectory=""
+                multiple
+                onChange={e => {
+                  if (e.target.files.length) load(folder(e.target.files));
+                  e.target.value = '';
+                }}
               />
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={() => setGeminiApiKey("")}
-                disabled={!geminiApiKey}
-              >
-                Clear key
-              </button>
-            </div>
-            <p className="key-status">
-              {!canUseGemini
-                ? "A key is required to ask or debug."
-                : hasIndexedRepo
-                  ? "Key ready for this tab."
-                  : "Key ready — index a repository to begin."}
-            </p>
+        <article>
+          {!files.length ? <Start busy={busy} error={error} input={input}
+            loadURL={(url,ref,scope)=>load(github(url,ref,scope))}
+            chooseFolder={()=>picker.current.click()}/> : <>
+          <section className="identity">
+          <Terrain name={repo.name}/>
+          <Daybreak/>
+          <div className="eyebrow"><Icon name="Repository" size={15}/> REPOSITORY</div>
+          <div className="title">
+            <h1>{repo.name}</h1>
+
           </div>
-        </section>
-
-        <article className="content-grid">
-          <section className="input-panel">
-            {activeTab === "ingest" && (
-              <form onSubmit={handleIngest} className="form">
-                <label htmlFor="repoUrl">Repository URL</label>
-                <input
-                  id="repoUrl"
-                  value={repoUrl}
-                  onChange={(e) => setRepoUrl(e.target.value)}
-                  placeholder="https://github.com/org/repo"
-                  maxLength={500}
-                />
-                <button disabled={!canIngest || loading.ingest}>
-                  {loading.ingest ? "Indexing..." : "Index Repository"}
-                </button>
-              </form>
-            )}
-
-            {activeTab === "query" && (
-              <form onSubmit={handleQuery} className="form">
-                <label htmlFor="question">Ask your codebase</label>
-                <textarea
-                  id="question"
-                  value={question}
-                  onChange={(e) => setQuestion(e.target.value)}
-                  placeholder="How is user authentication implemented in this repository?"
-                  rows={6}
-                  maxLength={1200}
-                />
-                <button disabled={!canQuery || loading.query}>
-                  {loading.query ? "Thinking..." : "Generate Answer"}
-                </button>
-              </form>
-            )}
-
-            {activeTab === "debug" && (
-              <form onSubmit={handleDebug} className="form">
-                <label htmlFor="errorText">Paste error message</label>
-                <textarea
-                  id="errorText"
-                  value={errorText}
-                  onChange={(e) => setErrorText(e.target.value)}
-                  placeholder="TypeError: Cannot read properties of undefined..."
-                  rows={4}
-                  maxLength={2000}
-                />
-                <label htmlFor="codeSnippet">Related code (optional)</label>
-                <textarea
-                  id="codeSnippet"
-                  value={codeSnippet}
-                  onChange={(e) => setCodeSnippet(e.target.value)}
-                  placeholder="Paste related code block for better diagnostics."
-                  rows={7}
-                  maxLength={3000}
-                />
-                <button disabled={!canDebug || loading.debug}>
-                  {loading.debug ? "Analyzing..." : "Debug This"}
-                </button>
-              </form>
-            )}
+          <div className="meta">
+            <span>
+              <b className="green" />
+              Indexed
+            </span>{' '}
+            · {files.length} files · {total.toLocaleString()} lines ·{' '}
+            {languages.length} languages
+          </div>
+          {repo.sha && <div className="revision">
+            <a target="_blank" rel="noreferrer" href={'https://github.com/'+repo.name+'/tree/'+repo.sha}>{repo.ref} / {repo.sha.slice(0,8)} {repo.scope}</a>
+            <button disabled={!!busy} onClick={()=>{show('Add repository');load(github(repo.url,repo.ref,repo.scope))}}>Refresh index</button>
+          </div>}
           </section>
-
-          <section className="result-panel">
-            <div className={`status ${statusCard.kind}`}>
-              <h3>System Status</h3>
-              <p>{statusCard.message}</p>
-            </div>
-
-            <div className="metrics-grid">
-              <div className="card metric-card">
-                <p className="metric-label">Current Repo</p>
-                <h3>{currentRepo || "Not selected"}</h3>
-              </div>
-              <div className="card metric-card">
-                <p className="metric-label">Avg Score</p>
-                <h3>{filteredHistory.length ? averageScore.toFixed(3) : "--"}</h3>
-              </div>
-              <div className="card metric-card">
-                <p className="metric-label">Recent Queries</p>
-                <h3>{filteredHistory.length}</h3>
-              </div>
-            </div>
-
-            {scoreSeries.length > 1 && (
-              <div className="card">
-                <div className="card-top">
-                  <h3>Score Trend</h3>
-                  <span className="score">Last {scoreSeries.length} queries</span>
-                </div>
-                <ScoreSparkline scores={scoreSeries} />
-              </div>
-            )}
-
-            {queryResult && (
-              <div className="card">
-                <div className="card-top">
-                  <h3>AI Answer</h3>
-                  <span className="score">Score: {Number(queryResult.score).toFixed(3)}</span>
-                </div>
-                <div className="markdown">
-                  <ReactMarkdown>{queryResult.answer}</ReactMarkdown>
-                </div>
-              </div>
-            )}
-
-            {debugResult && (
-              <div className="card">
-                <h3>Debug Guidance</h3>
-                <div className="markdown debug-markdown">
-                  <ReactMarkdown>{debugResult}</ReactMarkdown>
-                </div>
-              </div>
-            )}
-
-            {filteredHistory.length > 0 && (
-              <div className="card">
-                <div className="card-top">
-                  <h3>Session History</h3>
-                  <span className="score">Saved locally</span>
-                </div>
-                <div className="history-list">
-                  {filteredHistory.map((item) => (
+          {page==='Impact' && <Impact files={files} view={view}/>}
+          {(repo.skipped > 0 || repo.truncated) && (
+            <p>
+              Partial index. {repo.skipped} eligible files omitted or
+              unreadable. {repo.truncated && 'GitHub truncated the file list.'}
+            </p>
+          )}
+          {['Overview', 'Search'].includes(page) && (
+            <>
+              <section className="hero">
+                <form
+                  className="composer"
+                  onSubmit={e => {
+                    e.preventDefault();
+                    search(query);
+                  }}
+                >
+                  <Icon name="Search" size={21}/><textarea
+                    aria-label="Question"
+                    ref={input}
+                    value={query}
+                    maxLength={2000}
+                    onChange={e => setQuery(e.target.value)}
+                    onKeyDown={e => {
+                      if (
+                        e.key === 'Enter' &&
+                        !e.shiftKey &&
+                        !e.nativeEvent.isComposing
+                      ) {
+                        e.preventDefault();
+                        search(query);
+                      }
+                    }}
+                    placeholder={
+                      mode === 'Debug'
+                        ? 'Paste an error or stack trace…'
+                        : mode==='Review' ? 'Find code to review…' : 'Search symbols, files, or ask a question…'
+                    }
+                  />
+                  <header>
+                    <div className="modes">
+                      {['Ask', 'Debug', 'Review'].map(m => (
+                        <button
+                          type="button"
+                          aria-pressed={mode === m}
+                          key={m}
+                          onClick={() => setMode(m)}
+                        >
+                          <Icon name={{Ask:'AI',Debug:'Code',Review:'Repository'}[m]} size={15}/>{m}
+                        </button>
+                      ))}
+                    </div>
+                    <span>
+                      <kbd>⌘ K</kbd>
+                      <button
+                        className="primary send"
+                        aria-label="Search code"
+                        disabled={!query.trim()}
+                      >
+                        <Icon name="Arrow" />
+                      </button>
+                    </span>
+                  </header>
+                </form>
+                <div className="prompts">
+                  {prompts.map(q => (
                     <button
-                      key={item.id}
-                      type="button"
-                      className="history-item"
+                      key={q}
                       onClick={() => {
-                        setQuestion(item.question);
-                        setActiveTab("query");
+                        setQuery(q);
+                        search(q);
                       }}
                     >
-                      <p>{item.question}</p>
-                      <div>
-                        <span>{new Date(item.createdAt).toLocaleTimeString()}</span>
-                        <strong>{Number(item.score).toFixed(3)}</strong>
-                      </div>
+                      {q}
                     </button>
                   ))}
                 </div>
-              </div>
-            )}
-          </section>
+              </section>
+              {!modal && errorBox}
+            </>
+          )}
+          {page === 'Search' && current && (
+            <section className="panel results">
+              <header>
+                <h3>{current.hits.length} matching files</h3>
+                {current.hits.length > 0 && (
+                  <button
+                    className="primary"
+                    disabled={!!busy || !current.selected.length}
+                    onClick={generate}
+                  >
+                    <Icon name="AI" />
+                    {busy || current.mode + ' Gemini'}
+                  </button>
+                )}
+              </header>
+              <p>{current.q}</p>
+              {serverEnabled && <>
+                <label className="context-choice"><input type="checkbox" checked={save}
+                  disabled={!!busy} onChange={e=>setSave(e.target.checked)}/>
+                  Save answers for this project for up to 7 days (server restarts may clear them)
+                </label>
+                {current.warning && <p role="status">{current.warning}</p>}
+                {current.sources?.map(s=><button key={s.id} className="link"
+                  onClick={()=>view(current.hits.find(h=>h.file.path===s.file))}>
+                  [{s.id}] {s.file} · L{s.line}
+                </button>)}
+              </>}
+              {current.answer && (
+                <div className="answer">
+                  <Markdown
+                    skipHtml
+                    disallowedElements={['img', 'a']}
+                    unwrapDisallowed
+                  >
+                    {current.answer}
+                  </Markdown>
+                </div>
+              )}
+              {current.hits.length === 0 ? (
+                <p>Try a filename, function name or a shorter keyword.</p>
+              ) : (
+                <p>
+                  {current.selected.length}/5 excerpts selected. {serverEnabled ? 'The server forwards your question and checked excerpts to Gemini.' : 'Gemini receives only your prompt and checked excerpts.'}
+                  {current.used && <span>Last answer used {current.used.join(', ')}</span>}
+                </p>
+              )}
+              {current.hits.map(({ file, line, snippet }, i) => (
+                <div className="hit" key={file.path}>
+                <label className="context-choice"><input type="checkbox" aria-label={'Include '+file.path}
+                  checked={current.selected.includes(file.path)}
+                  disabled={!!busy || (current.selected.length===5 && !current.selected.includes(file.path))}
+                  onChange={()=>toggle(file.path)}/>Gemini</label>
+                <details open={i === 0}>
+                  <summary>
+                    {file.path} · L{line}
+                  </summary>
+                  <pre>{snippet}</pre>
+                  <button
+                    className="outline"
+                    onClick={() => view({ file, line })}
+                  >
+                    Open file
+                  </button>
+                  {repo.sha && <a target="_blank" rel="noreferrer" href={permalink(repo,file.path,line)}>GitHub ↗</a>}
+                </details></div>
+              ))}
+            </section>
+          )}
+          {['Files', 'Overview'].includes(page) && (
+            <div className={page === 'Overview' ? 'grid' : ''}>
+              <section className="panel">
+                <header>
+                  <h3>{page === 'Files' ? 'All files' : 'Source files'}</h3>
+                  {page === 'Overview' && (
+                    <button className="link" onClick={() => go('Files')}>
+                      View all <Icon name="Next" size={14} />
+                    </button>
+                  )}
+                </header>
+                {page === 'Files' && (
+                  <input
+                    placeholder="Filter by path"
+                    aria-label="Filter by path"
+                    value={filter}
+                    onChange={e => setFilter(e.target.value)}
+                  />
+                )}
+                {(page === 'Files' ? visible : files.slice(0, 5)).map(file => (
+                  <button
+                    className="row"
+                    key={file.path}
+                    onClick={() => view({ file })}
+                  >
+                    <Icon name="Code" />
+                    <strong>{file.path}</strong>
+                    <label>{file.text.split('\n').length} lines</label>
+                  </button>
+                ))}
+                {page === 'Files' && !visible.length && (
+                  <p>No paths match this filter.</p>
+                )}
+              </section>
+              {page === 'Overview' && (
+                <section className="panel">
+                  <h3>Languages</h3>
+                  <div className="bar">
+                    {languages.map(([lang, n], i) => (
+                      <div
+                        key={lang}
+                        style={{
+                          width: (n / total) * 100 + '%',
+                          background: palette[i % 6],
+                        }}
+                      />
+                    ))}
+                  </div>
+                  {languages.map(([lang, n], i) => (
+                    <div className="lang" key={lang}>
+                      <b style={{ background: palette[i % 6] }} />
+                      {lang}
+                      <label>{((n / total) * 100).toFixed(1)}%</label>
+                    </div>
+                  ))}
+                </section>
+              )}
+            </div>
+          )}
+          {page === 'History' && (
+            <section className="panel">
+              {serverEnabled && <Saved/>}
+              <header>
+                <h3>Session history</h3>
+                <button disabled={!history.length} onClick={download}>
+                  <Icon name="Download" />
+                  Export notes
+                </button>
+              </header>
+              <p>
+                Last 25 searches. Reloading or switching repositories clears
+                this list.
+              </p>
+              {history.map(h => (
+                <button
+                  className="row"
+                  key={h.id}
+                  onClick={() => {
+                    setQuery(h.q);
+                    setMode(h.mode);
+                    setCurrent(h);
+                    go('Search');
+                  }}
+                >
+                  <Icon name="History" />
+                  <strong>{h.q}</strong>
+                  <label>{h.mode}</label>
+                </button>
+              ))}
+            </section>
+          )}
+          </>}
         </article>
-      </section>
-    </main>
+      </main>
+      <Help page={page} apiKey={key} modal={modal}
+        partial={repo.skipped > 0 || repo.truncated}
+        issue={error ? (files.length?'key':'failed') : page==='Search' && !current?.hits.length ? 'search' : null}
+        navigate={target=>{
+          if (!files.length && target!=='Gemini key') {
+            input.current?.focus();
+            return;
+          }
+          if (target==='Gemini key' || target==='Add repository') {
+            warn('');
+            show(target);
+          } else {
+            go(target);
+            window.scrollTo(0,0);
+          }
+        }}/>
+      {modal && (
+        <Modal
+          title={modal === 'Source' ? source.file.path : modal}
+          close={close}
+        >
+          {modal === 'Add repository' && (
+            <>
+              <form
+                onSubmit={e => {
+                  e.preventDefault();
+                  const {url,ref,scope} = e.target.elements;
+                  load(github(url.value,ref.value,scope.value));
+                }}
+              >
+                <p>Public GitHub URL</p>
+                <input
+                  name="url"
+                  required
+                  placeholder="https://github.com/owner/repository"
+                />
+                <input name="ref" aria-label="Branch or commit" placeholder="Branch or commit (default HEAD)" maxLength={150}/>
+                <input name="scope" aria-label="Subfolder" placeholder="Optional subfolder, e.g. src/api" maxLength={300}/>
+                <button disabled={!!busy} className="primary">
+                  Index repository
+                </button>
+              </form>
+              <button
+                disabled={!!busy}
+                className="outline"
+                onClick={() => picker.current.click()}
+              >
+                <Icon name="Files" />
+                Open local folder
+              </button>
+              <p>
+                Reads up to 120 non-empty source files, 128 KB each. Local search stays in
+                this tab. Switching clears history.
+              </p>
+              {busy && <p role="status">{busy}</p>}
+              {errorBox}
+              {error && <p>Check the root URL, branch and subfolder. For private projects or rate limits, try Open local folder.</p>}
+            </>
+          )}
+          {modal === 'Gemini key' && (
+            <form
+              onSubmit={e => {
+                e.preventDefault();
+                setKey(e.target.elements.token.value.trim());
+                close();
+              }}
+            >
+              <p>
+                Your key stays in memory until reload. {serverEnabled
+                  ? 'Repository questions, checked snippets and your key pass through this server to Google. Help AI calls Google directly.'
+                  : 'AI requests go directly to Google.'} Review excerpts for sensitive data first.
+              </p>
+              <input
+                aria-label="Gemini API key"
+                name="token"
+                type="password"
+                autoComplete="off"
+                placeholder="Paste your Gemini API key"
+                required
+                minLength={10}
+              />
+              <button className="primary">Use key for this session</button>
+              {key && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setKey('');
+                    close();
+                  }}
+                >
+                  Remove key
+                </button>
+              )}
+            </form>
+          )}
+          {modal === 'Source' && (
+            <pre>
+              {source.file.text.split('\n').map((s, i) => {
+                const Tag = i + 1 === source.line ? 'mark' : 'div';
+                return (
+                  <Tag key={i}>
+                    <small>{i + 1}</small>
+                    {s}
+                  </Tag>
+                );
+              })}
+            </pre>
+          )}
+        </Modal>
+      )}
+    </>
   );
 }

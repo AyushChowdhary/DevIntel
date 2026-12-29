@@ -1,162 +1,134 @@
-# DevIntel — AI-Powered Code Intelligence
+# DevIntel
 
-> Explore a public GitHub codebase with a focused, private-by-design RAG workflow.
+[Open the hosted React workspace](https://devintel-1ybmyl.v2.appdeploy.ai/)
 
-DevIntel is a full-stack developer tool that indexes a public GitHub repository, retrieves
-the most relevant source code for a question, and uses Gemini to produce concise,
-file-aware explanations. It also includes an AI debugging view for investigating errors
-against the indexed codebase.
+Use the start screen or **Add repository** to read a public GitHub URL or a local folder. Press Cmd/Ctrl + K to focus search. Try a symbol name or an architecture question. Open matches to inspect source lines. Ask, Debug and Review set the task for Gemini. Export session notes as Markdown from History before changing repositories or reloading.
 
-## Why DevIntel?
+## DevIntel Help
 
-Reading an unfamiliar repository is slow: developers need to locate the right files,
-trace relationships, and form a mental model before they can make a safe change.
-DevIntel shortens that first-pass investigation without pretending the model has access
-to code it has not retrieved.
+Open the robot button in the lower right. Quick help matches questions to a built-in product guide without a network request. Choose Gemini AI for free-form help with your own key. This sends the current page label, product guide, your question and up to three preceding AI exchanges to Google. DevIntel does not automatically attach repository contents or local help messages. Do not paste private material into chat.
 
-## Highlights
+Minimize to keep the conversation while navigating. Clear cancels pending requests and removes the tab's help thread. Refreshing also clears it. Help chat is separate from exported search notes.
 
-- **Repository-aware Q&A** — clone and index a public HTTPS GitHub repository, then ask
-  natural-language questions about its implementation.
-- **Bring your own Gemini key** — a user enters their own key in the UI, so their own
-  Gemini project and quota are used.
-- **No key persistence** — API keys live only in browser memory for the active tab and
-  are passed to the backend per request. They are never put in local storage, a database,
-  logs, or the repository-index cache.
-- **Focused retrieval** — FAISS selects relevant code chunks before Gemini is called;
-  answers are instructed to cite files and identify insufficient context.
-- **Debug assistant** — submit an error and optional code snippet for a concise,
-  repository-aware debugging suggestion.
-- **Polished developer experience** — React interface with a guided three-step workflow,
-  password-style key input, clear key control, loading states, and useful API errors.
+## Investigate a change
 
-## Architecture
+1. In **Add repository**, choose a branch or commit and optionally a subfolder such as backend/app. A blank branch uses HEAD. The commit link identifies the snapshot. Refreshing reimports that scope and clears session history.
+2. In **Impact**, select a file to inspect direct imports and potential downstream callers. Select an imported module to see direct and indirect callers. Select a caller to jump to its import line.
+3. Search a symbol, then check up to five excerpts for Gemini. Pinned GitHub links open the matching line on the indexed commit. Export notes before switching repositories.
 
-```text
-React + Vite browser UI
-        |
-        | JSON + ephemeral session ID + per-request Gemini key
-        v
-FastAPI API
-  ├─ URL validation and shallow Git clone
-  ├─ Code loader, parser, chunker, and sentence-transformer embeddings
-  ├─ FAISS repository index cache (contains code embeddings only)
-  ├─ Diverse, size-limited context retrieval
-  └─ Gemini generation with a concise system instruction
-        |
-        v
-Answer or debugging guidance with source-file references
-```
+Impact uses static import patterns and a breadth-first traversal with cycle detection. It covers common Python and relative JS/TS imports. Dynamic references, aliases, multiline imports and omitted files can produce missing or incorrect matches. Verify changes with the project's tests.
 
-## Token-efficient RAG design
+## What runs where
 
-DevIntel keeps both latency and Gemini input usage practical:
+The hosted React app performs keyword and identifier ranking inside your browser. GitHub imports resolve the default branch to a commit, read its recursive tree, then fetch up to 120 eligible files with six concurrent readers. Each file must be at most 128,000 bytes. If more than 120 eligible files are found, narrow the scope. Oversized files are excluded. GitHub rate limits and CORS can also affect imports. Use a local source folder for a smaller scope.
 
-- Repository embeddings are cached in a bounded, in-memory LRU cache for the lifetime of
-  the server, so a repeated ingest does not re-embed the same codebase.
-- A separate ephemeral browser-session mapping prevents one user’s active repository from
-  replacing another user’s view; it never contains an API key.
-- Retrieval considers a broader candidate set, but sends at most **four** diverse chunks,
-  at most **two** from one file, and no more than **3,200 characters** of source context.
-- Gemini responses are capped at **500 output tokens**.
-- Debugging uses the same retrieved context once rather than duplicating it in the prompt.
-- Large files, generated folders, dependencies, and unsupported file types are skipped
-  before they affect cloning, embedding, or prompting.
+Search does not require credentials. For optional generation, enter your own Gemini key. The app sends the task, paths and up to five checked code excerpts directly to Google only when you click the Gemini action with a key set. Check for sensitive content first. Filename filtering cannot detect all secrets. The key and the last 25 searches are held in memory. The key survives repository switches until removed or the tab reloads. Exported notes can contain code.
 
-## Security choices
+## Run the standalone UI locally
 
-| Concern | Implementation |
-| --- | --- |
-| Gemini credentials | Provided in `X-Gemini-API-Key` for one request only; never persisted or logged. |
-| Browser state | Key and session ID exist in React memory only, not browser storage. |
-| Repository source | Only public `https://github.com/owner/repository` URLs are accepted. |
-| Cross-origin access | CORS defaults to local Vite origins and can be restricted with `DEVINTEL_ALLOWED_ORIGINS`. |
-| Provider failures | Invalid keys, quota errors, and generic provider failures receive safe, actionable API responses. |
+Use Node 22.14 or newer in the Node 22 series.
 
-For production, serve both applications over HTTPS and set
-`DEVINTEL_ALLOWED_ORIGINS` to an explicit comma-separated allowlist.
-
-## Run locally
-
-### Prerequisites
-
-- Python 3.10+
-- Node.js 20+
-- A [Gemini API key](https://aistudio.google.com/app/apikey) for asking questions
-
-### Backend
-
-```bash
-git clone https://github.com/AyushChowdhary/DevIntel.git
-cd DevIntel/backend
-python -m venv .venv
-source .venv/bin/activate       # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-sh start.sh
-```
-
-The API starts at `http://127.0.0.1:8000`.
-
-### Frontend
-
-Open a second terminal:
-
-```bash
-cd DevIntel/frontend
-npm install
+```sh
+cd frontend
+npm ci
+node --test workspace.test.js
+npm run build
 npm run dev
 ```
 
-Open the Vite URL shown in the terminal (normally `http://127.0.0.1:5173`). The
-development proxy forwards `/api` to the backend automatically. For a separately hosted
-API, set `VITE_API_BASE_URL` during the frontend build.
+Open http://localhost:5173. To serve a production build, publish the frontend/dist directory on an HTTPS static host. Alternatively, from the repository root run:
 
-## How to use it
-
-1. Enter a Gemini API key. It is intentionally not saved when the page is refreshed.
-2. Paste a public GitHub repository URL and select **Index repository**.
-3. Ask a codebase question or switch to **Debug** to investigate an error.
-4. Use **Clear key** when finished with a shared computer.
-
-## Project structure
-
-```text
-DevIntel/
-├── backend/
-│   ├── app/
-│   │   ├── evaluation/       # response-quality evaluation utilities
-│   │   ├── services/         # GitHub loading, embeddings, FAISS, RAG, Gemini
-│   │   ├── training/         # space for ML experimentation
-│   │   ├── utils/            # source chunking utilities
-│   │   └── main.py           # FastAPI routes and request boundaries
-│   ├── requirements.txt
-│   └── start.sh
-├── frontend/
-│   ├── src/                  # React application and responsive UI styles
-│   ├── package.json
-│   └── vite.config.js
-└── README.md
+```sh
+docker build -t devintel-ui frontend
+docker run --rm -p 127.0.0.1:8080:8080 devintel-ui
 ```
 
-## Interview talking points
+GitHub Actions runs tests and builds the UI on pushes and pull requests. Deployments are separate. Changes to GitHub do not automatically update the hosted app.
 
-- **Privacy and multi-user isolation:** API keys are transient while repository indexes
-  are intentionally cacheable; separating those lifecycles avoids shared-key behaviour.
-- **RAG quality versus cost:** retrieval diversity and hard context/output caps keep the
-  prompt focused instead of sending an entire repository to an LLM.
-- **Defensive API design:** URL, size, and request-body validation narrow the failure
-  surface; public error messages do not expose provider internals or credential details.
-- **Pragmatic full stack delivery:** Vite’s development proxy, FastAPI endpoints, CORS,
-  error states, and the UI flow work together as one application.
+## Render deployment
 
-## Future improvements
+The existing free Python services run the checked-in release under backend/web from either the root or backend directory. Run sh build-web.sh after frontend changes before committing. Render uses lexical FAISS vectors with identifier matching to fit the smaller instances. The full Docker build uses MiniLM. Render local SQLite data can disappear on restart or redeployment. Export important notes locally. The public endpoints have per-worker concurrency limits but no user accounts. Use only public code and never paste credentials in questions.
 
-- Persist repository indexes in a shared vector store with safe eviction.
-- Add authenticated accounts, encrypted server-side provider connections, and rate limits.
-- Add repository branch selection and GitHub App integration for private repositories.
-- Stream answers and show source chunk citations directly in the UI.
+## Run the full stack
 
-## Author
+From the root, run `docker compose up --build` and open http://127.0.0.1:8000. The root Dockerfile builds the API-enabled frontend, runs both test suites and serves React from FastAPI. The named volume holds the SQLite database. The frontend-only Dockerfile and static deployment retain direct browser-to-Gemini requests.
 
-**Ayush Chowdhary** — Computer Science student interested in AI/ML, full-stack systems,
-and practical developer tools. [GitHub](https://github.com/AyushChowdhary)
+For a native build use Node 22 and Python 3.13. From the repository root:
+
+```sh
+cd frontend
+npm ci
+VITE_DEVINTEL_API=true npm run build
+cd ../backend
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-full.txt
+DEVINTEL_UI=../frontend/dist sh start.sh
+```
+
+The full-stack UI keeps file search local and sends only the selected snippets, question and key through the same-origin answer API when generation is requested. Help AI remains a direct browser request. The server indexes public repositories only when a client calls the semantic ingest API. A tab-scoped random session ID survives reload in sessionStorage. Treat it as a bearer credential. It is not a user account. Use the checkbox above the answer to opt into storing future questions and answers for the current project. **History → Load saved answers** retrieves saved items for that tab across projects. Delete saved history before closing the tab to remove saved answers and the session's server index association.
+
+## API and storage
+
+See http://127.0.0.1:8000/docs. Use a fresh UUIDv4 in X-DevIntel-Session-ID for each independent session. Supply X-Gemini-API-Key only for generation. Do not put secrets in URLs, questions or code excerpts.
+
+| Endpoint | Behavior |
+| --- | --- |
+| GET /api/health | Checks the database and reports current worker activity and pending writes |
+| POST /api/ingest | Send repo_url. Resolves public GitHub HEAD and builds or restores a commit-specific index |
+| POST /api/search | Send q. Returns ranked excerpts and line ranges without Gemini |
+| POST /api/query | Send q and optional save. Retrieves from the current index and calls Gemini |
+| POST /api/debug | Send error, optional code and save. Returns answer and legacy result |
+| POST /api/answer | Send mode, q, one to five sources with file, line and content, and optional save. No server index needed |
+| GET /api/history | Returns up to 25 saved answers. Supply before with the last cursor for older rows |
+| DELETE /api/history | Removes this session's request rows and detaches its index |
+
+The original /ingest, /query and /debug routes remain available. The old heuristic score was removed. Check sources, cited, warning and partial instead. A valid citation ID confirms only that an excerpt exists. It cannot prove a generated statement is correct. On insufficient retrieval the server skips Gemini. Invalid citation IDs, empty generations and truncated replies are rejected.
+
+The first semantic import downloads MiniLM. Imports read a public ZIP in memory without extracting or executing files. Limits are 24 MiB compressed, 30,000 archive entries, 400 source files, 128 KB per file, 2 MB combined and 1,800 chunks. Check partial before relying on coverage. Up to 64 public snapshots with source and vectors remain on disk. Older indexes can be evicted. The worker caches four FAISS indexes. Session associations expire after 24 hours.
+
+Generation records include a request ID, hashed session ID, operation, status, timestamp and processing duration. No key header is stored. Question and response content is off by default. Opted-in answers can contain code. Records expire after seven days or earlier when the rolling 100,000 request window fills. Cleanup runs on startup and roughly every ten minutes while running. SQLite storage is plaintext. Protect its directory, WAL files and backups.
+
+## Operating limits
+
+Use a single host with a persistent local disk. The Compose port binds to localhost. Before public exposure add TLS, account authentication, per-account rate limits, restricted access to documentation and health endpoints, and an ingress request limit. Session quotas alone do not prevent someone rotating IDs. Disable logging of headers and request bodies. Back up using SQLite's online backup API. Multiple replicas on separate hosts require shared transactional storage and a shared work queue.
+
+| Variable | Default per worker |
+| --- | --- |
+| DEVINTEL_PENDING | 1024 active and waiting API requests |
+| DEVINTEL_PER_SESSION | 16 concurrent requests |
+| DEVINTEL_PROVIDER | 32 simultaneous provider calls |
+| DEVINTEL_MODEL | 2 embedding operations |
+| DEVINTEL_INGEST | 1 index build |
+| DEVINTEL_WAIT_SECONDS | 10 seconds waiting per resource |
+| WEB_CONCURRENCY | 1 process |
+| DEVINTEL_DB | .cache/devintel.sqlite3, or /data/devintel.sqlite3 in Compose |
+| GEMINI_MODEL | gemini-flash-latest |
+
+POST bodies are capped at 64 KiB. Overload returns 429 or 503 with Retry-After. Provider calls have a 45-second total deadline and one retry for 502/503/504. Model capacity, memory and provider limits multiply across workers. Raising the waiting limit cannot increase the provider's quota. In-flight requests are not durable jobs. A successful response waits for the database commit.
+
+## Reproduce the checks
+
+From backend with the Python environment active:
+
+```sh
+python -m unittest -q test_api
+python benchmark.py
+python benchmark.py --requests 1000 --clients 1000
+python benchmark.py --requests 2000 --clients 2000
+DEVINTEL_PENDING=2048 python benchmark.py --requests 2000 --clients 2000
+OMP_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false python check_retrieval.py --load
+```
+
+The benchmark uses in-process ASGI with distinct simulated sessions, one short excerpt per request, a 25 ms fake Gemini service, and real SQLite commits with save enabled. It checks unique saved questions and response isolation. No sockets, TLS, external quota or live model generation are measured.
+
+| Requests / clients | Admission limit | Saved | 429 responses | p95 across all responses |
+| --- | ---: | ---: | ---: | ---: |
+| 5,000 / 100 | 1,024 | 5,000 | 0 | 100.4 ms |
+| 1,000 / 1,000 | 1,024 | 1,000 | 0 | 812 ms |
+| 2,000 / 2,000 | 1,024 | 1,024 | 976 | 957 ms |
+| 2,000 / 2,000 | 2,048 | 2,000 | 0 | 1,632.5 ms |
+
+The separate retrieval test uses the real local model and FAISS on the API's own source. It simulates GitHub with a local archive, restarts the app, verifies cache restoration and checks the expected file among the top three hits for four questions. The optional load run repeats those questions with ten concurrent clients. The local run completed 1,000 retrievals in 4.34 seconds with a p95 of 46.9 ms on nine files and 30 chunks. These small synthetic workloads do not establish production capacity or general answer accuracy.
+
+Do not commit .env files. Revoke any credentials previously committed to Git history.

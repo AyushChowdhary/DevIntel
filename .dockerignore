@@ -1,0 +1,17 @@
+**
+!frontend/
+!frontend/src/
+!frontend/src/**
+!frontend/index.html
+!frontend/vite.config.js
+!frontend/workspace.test.js
+!frontend/package*.json
+!backend/
+!backend/app/
+!backend/app/**
+!backend/start.sh
+!backend/requirements-full.txt
+!backend/test_api.py
+**/__pycache__
+**/*.pyc
+**/.env*

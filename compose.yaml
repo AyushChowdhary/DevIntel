@@ -1,0 +1,14 @@
+services:
+  devintel:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - state:/data
+    environment:
+      DEVINTEL_PENDING: "1024"
+      DEVINTEL_PROVIDER: "32"
+      DEVINTEL_PER_SESSION: "16"
+    restart: unless-stopped
+volumes:
+  state:

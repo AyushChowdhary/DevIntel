@@ -1,62 +1,94 @@
-from git import Repo
-import hashlib
-import os
-from pathlib import Path
+"""Bounded public GitHub snapshots. No extraction, checkout, or local credentials."""
+
+from io import BytesIO
+from pathlib import PurePosixPath
+import re
+import zipfile
 from urllib.parse import urlparse
 
-
-REPOSITORY_ROOT = Path(__file__).resolve().parents[2] / ".cache" / "repositories"
-SUPPORTED_EXTENSIONS = {".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".go", ".rs", ".rb", ".php", ".cs"}
-SKIPPED_DIRECTORIES = {".git", ".github", "node_modules", "venv", ".venv", "__pycache__", "dist", "build", "coverage"}
-MAX_FILE_BYTES = 512 * 1024
-
-
-def normalize_repo_url(repo_url: str) -> str:
-    """Accept a public GitHub repository URL and return its canonical clone URL."""
-    parsed = urlparse(repo_url.strip())
-    if parsed.scheme != "https" or parsed.netloc.lower() not in {"github.com", "www.github.com"}:
-        raise ValueError("Enter a public HTTPS GitHub repository URL.")
-
-    parts = [part for part in parsed.path.strip("/").split("/") if part]
-    if len(parts) != 2 or not all(parts):
-        raise ValueError("Repository URLs must have the form https://github.com/owner/repository.")
-
-    owner, repository = parts
-    repository = repository.removesuffix(".git")
-    if not repository:
-        raise ValueError("Repository name is missing.")
-    return f"https://github.com/{owner}/{repository}.git"
+SUPPORTED = set(
+    "py js jsx ts tsx java go rs rb php cs c cpp h md sql swift kt vue mjs".split()
+)
+SKIP = set("node_modules dist build vendor coverage venv __pycache__".split())
 
 
-def clone_repo(repo_url: str) -> tuple[str, str]:
-    canonical_url = normalize_repo_url(repo_url)
-    repository_id = hashlib.sha256(canonical_url.encode("utf-8")).hexdigest()[:16]
-    clone_path = REPOSITORY_ROOT / repository_id
+def normalize_repo_url(url):
+    parsed = urlparse(url.strip())
+    parts = parsed.path.strip("/").split("/")
+    if (
+        parsed.scheme != "https"
+        or parsed.netloc.lower() not in ("github.com", "www.github.com")
+        or len(parts) != 2
+    ):
+        raise ValueError()
+    owner, name = parts
+    name = name.removesuffix(".git")
+    if (
+        not re.fullmatch(r"[\w-]+", owner, re.ASCII)
+        or not re.fullmatch(r"[\w.-]+", name, re.ASCII)
+        or not name.strip(".")
+    ):
+        raise ValueError()
+    return f"https://github.com/{owner}/{name}"
 
-    if not clone_path.exists():
-        REPOSITORY_ROOT.mkdir(parents=True, exist_ok=True)
-        Repo.clone_from(canonical_url, clone_path, depth=1)
-    return str(clone_path), canonical_url
+
+async def revision(client, url):
+    response = await client.get(
+        "https://api.github.com/repos/" + url.split("github.com/")[1] + "/commits/HEAD"
+    )
+    response.raise_for_status()
+    sha = response.json()["sha"]
+    if not re.fullmatch("[0-9a-f]{40}", sha):
+        raise ValueError()
+    return sha
 
 
-def load_code_files(repo_path):
-    code_files = []
-    root_path = Path(repo_path)
+async def download(client, url, sha):
+    archive = BytesIO()
+    async with client.stream(
+        "GET",
+        "https://codeload.github.com/" + url.split("github.com/")[1] + "/zip/" + sha,
+    ) as response:
+        response.raise_for_status()
+        async for block in response.aiter_bytes(65536):
+            if archive.tell() + len(block) > 24 * 1024 * 1024:
+                raise ValueError()
+            archive.write(block)
+    return archive
 
-    for root, directories, files in os.walk(root_path):
-        directories[:] = [directory for directory in directories if directory not in SKIPPED_DIRECTORIES]
-        for filename in files:
-            path = Path(root) / filename
-            if path.suffix.lower() not in SUPPORTED_EXTENSIONS:
+
+def files_in(archive):
+    total = 0
+    files = []
+    partial = False
+    with zipfile.ZipFile(archive) as z:
+        if len(z.filelist) > 30000:
+            raise ValueError()
+        for entry in z.filelist:
+            path = PurePosixPath(entry.filename)
+            if (
+                entry.is_dir()
+                or len(path.parts) < 2
+                or path.suffix[1:].lower() not in SUPPORTED
+            ):
                 continue
-
+            if any(part.startswith(".") or part in SKIP for part in path.parts):
+                continue
+            if (entry.external_attr >> 16) & 0o170000 == 0o120000:
+                continue
+            if entry.file_size > 128000 or len(entry.filename) > 500:
+                partial = True
+                continue
+            if total + entry.file_size > 2_000_000 or len(files) >= 400:
+                partial = True
+                break
+            total += entry.file_size
             try:
-                if path.stat().st_size > MAX_FILE_BYTES:
-                    continue
-                content = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
+                text = z.read(entry).decode()
+            except UnicodeDecodeError:
                 continue
-
-            code_files.append({"path": str(path.relative_to(root_path)), "content": content})
-
-    return code_files
+            if text.strip() and "\0" not in text:
+                files.append(("/".join(path.parts[1:]), text))
+    if not files:
+        raise ValueError()
+    return files, partial

@@ -1,267 +1,373 @@
-from collections import OrderedDict
+"""DevIntel API. Each worker has independent admission limits and a shared WAL database."""
+
+import asyncio
+from collections import Counter, OrderedDict
+from contextlib import asynccontextmanager, suppress
+from hashlib import sha256
 import os
-from threading import RLock
-from uuid import UUID
+from json import dumps as json_dumps
+import sqlite3
+from time import time, monotonic
+from pathlib import Path
+from uuid import UUID, uuid4
+from zipfile import BadZipFile
 
-from fastapi import FastAPI, Header, HTTPException
+import httpx
+from fastapi import FastAPI, HTTPException, Header, Depends, Query
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, ConfigDict
 
-from app.evaluation.eval import evaluate_response
-from app.services.code_parser import extract_imports, parse_python_file
-from app.services.debug import debug_error
-from app.services.embedding import get_embeddings
-from app.services.github_loader import clone_repo, load_code_files, normalize_repo_url
-from app.services.llm import generate_answer
-from app.services.rag import retrieve_context
-from app.services.vector_store import VectorStore
-from app.utils.chunker import chunk_code
+from app.services import github_loader as git, rag, llm
+from app.storage import Database
 
 
-app = FastAPI(title="DevIntel API")
-
-# These caches intentionally contain repository indexes only—never Gemini API keys.
-session_vector_stores: dict[str, VectorStore] = {}
-repository_index_cache: OrderedDict[str, VectorStore] = OrderedDict()
-cache_lock = RLock()
-MAX_CACHED_REPOSITORIES = 8
-DEFAULT_ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
-allowed_origins = [
-    origin.strip()
-    for origin in os.getenv("DEVINTEL_ALLOWED_ORIGINS", DEFAULT_ALLOWED_ORIGINS).split(",")
-    if origin.strip()
-]
+def limit(name, default):
+    return max(1, int(os.getenv("DEVINTEL_" + name, str(default))))
 
 
-class IngestRequest(BaseModel):
+class Runtime:
+    def __init__(self, path, client):
+        self.db = Database(path)
+        self.client = client
+        self.stores = OrderedDict()
+        self.ingests = asyncio.Semaphore(limit("INGEST", 1))
+        self.models = asyncio.Semaphore(limit("MODEL", 2))
+        self.provider = asyncio.Semaphore(limit("PROVIDER", 32))
+        self.pending = limit("PENDING", 1024)
+        self.per_session = limit("PER_SESSION", 16)
+        self.active = Counter()
+        self.total = 0
+        self.slot_timeout = limit("WAIT_SECONDS", 10)
+        self.locks = [asyncio.Lock() for _ in range(32)]
+
+    async def store(self, identifier):
+        async with self.locks[hash(identifier) % len(self.locks)]:
+            store = self.stores.get(identifier)
+            if store is None:
+                payload = await asyncio.to_thread(self.db.snapshot, identifier)
+                if payload is None:
+                    return None
+                store = await asyncio.to_thread(rag.restore, payload)
+                self.stores[identifier] = store
+                while len(self.stores) > 4:
+                    self.stores.popitem(last=False)
+            self.stores.move_to_end(identifier)
+            return store
+
+    @asynccontextmanager
+    async def slot(self, resource):
+        try:
+            await asyncio.wait_for(resource.acquire(), self.slot_timeout)
+        except TimeoutError:
+            raise HTTPException(
+                503, "Service busy. Retry shortly.", headers={"Retry-After": "3"}
+            )
+        try:
+            yield
+        finally:
+            resource.release()
+
+
+class Form(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+
+class Ingest(Form):
     repo_url: str = Field(min_length=10, max_length=500)
 
 
-class QueryRequest(BaseModel):
-    q: str = Field(min_length=1, max_length=1_200)
+class Question(Form):
+    q: str = Field(min_length=1, max_length=2000)
+    save: bool = False
 
 
-class DebugRequest(BaseModel):
-    error: str = Field(min_length=1, max_length=2_000)
-    code: str = Field(default="", max_length=3_000)
+class Debug(Form):
+    error: str = Field(min_length=1, max_length=2000)
+    code: str = Field(default="", max_length=3000)
+    save: bool = False
 
 
-def require_session_id(
-    session_id: str | None = Header(default=None, alias="X-DevIntel-Session-ID"),
-) -> str:
-    """Validate the browser-memory session identifier without persisting it."""
+class Excerpt(BaseModel):
+    file: str = Field(min_length=1, max_length=512)
+    line: int = Field(ge=1, le=10000000)
+    content: str = Field(min_length=1, max_length=1500)
+
+
+class Selected(Question):
+    mode: str = Field(pattern="^(Ask|Debug|Review)$")
+    sources: list[Excerpt] = Field(min_length=1, max_length=5)
+
+
+async def session(value: str = Header(alias="X-DevIntel-Session-ID")):
     try:
-        return str(UUID(session_id or ""))
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(
-            status_code=400,
-            detail="Start a new browser session and index a repository before continuing.",
-        ) from exc
+        uid = UUID(value)
+        if uid.version != 4:
+            raise ValueError()
+    except ValueError:
+        raise HTTPException(400, "Use a random UUIDv4 session ID.") from None
+    return sha256(uid.bytes).hexdigest()
 
 
-def require_gemini_api_key(
-    api_key: str | None = Header(default=None, alias="X-Gemini-API-Key"),
-) -> str:
-    # The key is read from this request header, passed to Gemini, then discarded.
-    normalized_key = (api_key or "").strip()
-    if len(normalized_key) < 10:
-        raise HTTPException(status_code=400, detail="Enter a valid Gemini API key to continue.")
-    return normalized_key
+async def key(value: str = Header(alias="X-Gemini-API-Key")):
+    if not 10 <= len(value) <= 256 or not all(32 < ord(c) < 127 for c in value):
+        raise HTTPException(400, "Check your Gemini key.")
+    return value
 
 
-def get_session_vector_store(session_id: str) -> VectorStore:
-    with cache_lock:
-        vector_store = session_vector_stores.get(session_id)
-    if vector_store is None:
-        raise HTTPException(status_code=400, detail="No repository is indexed for this browser session.")
-    return vector_store
+class BodyLimit:
+    """Reject oversized bodies before JSON parsing, including chunked uploads."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST":
+            return await self.app(scope, receive, send)
+        size = 0
+
+        async def bounded():
+            nonlocal size
+            event = await receive()
+            size += len(event.get("body", b""))
+            if size > 65536:
+                raise HTTPException(413, "Request exceeds 64 KiB.")
+            return event
+
+        await self.app(scope, bounded, send)
 
 
-def get_cached_index(repo_url: str) -> VectorStore | None:
-    with cache_lock:
-        vector_store = repository_index_cache.get(repo_url)
-        if vector_store is not None:
-            repository_index_cache.move_to_end(repo_url)
-        return vector_store
-
-
-def cache_index(repo_url: str, vector_store: VectorStore) -> None:
-    with cache_lock:
-        repository_index_cache[repo_url] = vector_store
-        repository_index_cache.move_to_end(repo_url)
-        while len(repository_index_cache) > MAX_CACHED_REPOSITORIES:
-            repository_index_cache.popitem(last=False)
-
-
-def attach_index_to_session(session_id: str, vector_store: VectorStore) -> None:
-    with cache_lock:
-        session_vector_stores[session_id] = vector_store
-
-
-def build_vector_store(repo_url: str) -> tuple[VectorStore, int, int]:
-    repo_path, canonical_url = clone_repo(repo_url)
-    files = load_code_files(repo_path)
-    all_chunks = []
-    all_documents = []
-
-    for file in files:
-        content = file["content"]
-        path = file["path"]
-
-        try:
-            parsed = parse_python_file(content)
-        except (SyntaxError, ValueError, TypeError):
-            parsed = {"functions": [], "classes": []}
-
-        try:
-            imports = extract_imports(content)
-        except (SyntaxError, ValueError, TypeError):
-            imports = []
-
-        for chunk in chunk_code(content):
-            if not chunk.strip():
-                continue
-            all_chunks.append(chunk)
-            all_documents.append(
-                {
-                    "content": chunk,
-                    "file": path,
-                    "functions": parsed["functions"],
-                    "classes": parsed["classes"],
-                    "imports": imports,
-                }
+def create_app(path=None, transport=None, static=None):
+    @asynccontextmanager
+    async def lifespan(app):
+        async with httpx.AsyncClient(
+            transport=transport,
+            timeout=httpx.Timeout(40, connect=5),
+            limits=httpx.Limits(max_connections=80, max_keepalive_connections=40),
+            trust_env=False,
+        ) as client:
+            rt = Runtime(
+                path or os.getenv("DEVINTEL_DB", ".cache/devintel.sqlite3"), client
             )
+            app.state.rt = rt
+            await asyncio.to_thread(rt.db.init)
+            worker = asyncio.create_task(rt.db.writer())
+            try:
+                yield
+            finally:
+                await rt.db.queue.join()
+                worker.cancel()
+                with suppress(asyncio.CancelledError):
+                    await worker
 
-    if not all_chunks:
-        raise HTTPException(status_code=422, detail="No supported source files were found in this repository.")
+    app = FastAPI(title="DevIntel", lifespan=lifespan)
+    app.add_middleware(BodyLimit)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=os.getenv(
+            "DEVINTEL_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+        ).split(","),
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Content-Type", "X-DevIntel-Session-ID", "X-Gemini-API-Key"],
+    )
 
-    embeddings = get_embeddings(all_chunks)
-    vector_store = VectorStore(embeddings.shape[1])
-    vector_store.add(embeddings, all_documents)
-    cache_index(canonical_url, vector_store)
-    return vector_store, len(files), len(all_chunks)
-
-
-def raise_gemini_error(exc: Exception) -> None:
-    """Return actionable but key-safe provider errors without exposing exception text."""
-    message = str(exc).lower()
-    if (
-        "model" in message
-        and (
-            "not found" in message
-            or "not available" in message
-            or "unsupported" in message
-            or "deprecated" in message
-            or "shut down" in message
+    @app.exception_handler(sqlite3.Error)
+    async def storage_error(request, exc):
+        return JSONResponse(
+            status_code=503, content={"detail": "Storage unavailable. Retry later."}
         )
-    ):
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "The configured Gemini model is unavailable. Set GEMINI_MODEL to a model "
-                "available to this Gemini project and restart the backend."
-            ),
-        ) from exc
-    if "resource_exhausted" in message or "quota" in message or "429" in message:
-        raise HTTPException(
-            status_code=429,
-            detail="Gemini quota is exhausted for this key. Use a key with available quota or retry later.",
-        ) from exc
-    if "api key" in message or "api_key" in message or "unauthenticated" in message or "401" in message or "403" in message:
-        raise HTTPException(
-            status_code=401,
-            detail="Gemini rejected this API key. Check the key and its project permissions.",
-        ) from exc
-    raise HTTPException(
-        status_code=502,
-        detail="Gemini could not complete this request. Please try again shortly.",
-    ) from exc
 
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request, exc):
+        return JSONResponse(
+            status_code=422,
+            content={"detail": "Invalid input. Check required fields and lengths."},
+        )
 
-@app.post("/ingest")
-def ingest(request: IngestRequest, session_id: str = Header(alias="X-DevIntel-Session-ID")):
-    session_id = require_session_id(session_id)
-    try:
-        canonical_url = normalize_repo_url(request.repo_url)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    async def admission(owner=Depends(session)):
+        rt = app.state.rt
+        if rt.total >= rt.pending or rt.active[owner] >= rt.per_session:
+            raise HTTPException(
+                429, "Too many outstanding requests.", headers={"Retry-After": "2"}
+            )
+        rt.total += 1
+        rt.active[owner] += 1
+        try:
+            yield owner
+        finally:
+            rt.total -= 1
+            rt.active[owner] -= 1
+            if not rt.active[owner]:
+                del rt.active[owner]
 
-    vector_store = get_cached_index(canonical_url)
-    if vector_store is not None:
-        attach_index_to_session(session_id, vector_store)
+    @app.get("/health")
+    @app.get("/api/health")
+    async def health():
+        rt = app.state.rt
+        await asyncio.to_thread(rt.db.lookup, "health")
         return {
-            "message": "Repository index restored from the in-memory cache.",
-            "cached": True,
-            "repository": canonical_url.removesuffix(".git"),
+            "status": "ok",
+            "revision": os.getenv("RENDER_GIT_COMMIT", "local")[:12],
+            "retrieval": os.getenv("DEVINTEL_RETRIEVAL", "minilm"),
+            "active": rt.total,
+            "pending_writes": rt.db.queue.qsize(),
         }
 
-    try:
-        vector_store, file_count, chunk_count = build_vector_store(canonical_url)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(
-            status_code=422,
-            detail="The repository could not be cloned or indexed. Confirm that it is a public GitHub repository.",
-        ) from exc
+    @app.post("/ingest")
+    @app.post("/api/ingest")
+    async def ingest(data: Ingest, owner=Depends(admission)):
+        rt = app.state.rt
+        try:
+            url = git.normalize_repo_url(data.repo_url)
+            async with rt.slot(rt.ingests):
+                async with asyncio.timeout(60):
+                    sha = await git.revision(rt.client, url)
+                    identifier = url + "@" + sha
+                    # Check durable state before reuse: another worker may have evicted the snapshot.
+                    cached = await asyncio.to_thread(rt.db.exists, identifier)
+                    store = await rt.store(identifier) if cached else None
+                    cached = store is not None
+                    archive = (
+                        None if cached else await git.download(rt.client, url, sha)
+                    )
+                if not cached:
+                    files, partial = await asyncio.to_thread(git.files_in, archive)
+                    async with rt.slot(rt.models):
+                        payload = await asyncio.to_thread(rag.build, files, partial)
+                    await asyncio.to_thread(rt.db.attach, owner, identifier, payload)
+                    store = await rt.store(identifier)
+                else:
+                    await asyncio.to_thread(rt.db.attach, owner, identifier)
+                return {
+                    "repository": url,
+                    "revision": sha,
+                    "cached": cached,
+                    "partial": store.partial,
+                    "files": len({d["file"] for d in store.documents}),
+                    "chunks": len(store.documents),
+                }
+        except (ValueError, KeyError, BadZipFile):
+            raise HTTPException(
+                422,
+                "Use a public GitHub repository with supported source and a ZIP under 24 MiB.",
+            ) from None
+        except (TimeoutError, httpx.HTTPError):
+            raise HTTPException(
+                502, "GitHub unavailable. Check URL or retry later."
+            ) from None
 
-    attach_index_to_session(session_id, vector_store)
-    return {
-        "message": "Repository indexed successfully.",
-        "cached": False,
-        "files": file_count,
-        "chunks": chunk_count,
-        "repository": canonical_url.removesuffix(".git"),
-    }
+    async def evidence(rt, owner, q):
+        identifier = await asyncio.to_thread(rt.db.lookup, owner)
+        store = await rt.store(identifier) if identifier else None
+        if store is None:
+            raise HTTPException(
+                409, "Index missing or expired. Import the repository again."
+            )
+        async with rt.slot(rt.models):
+            docs = await asyncio.to_thread(rag.retrieve, q, store)
+        return docs, identifier, store.partial
+
+    @app.post("/api/search")
+    async def search(data: Question, owner=Depends(admission)):
+        docs, revision, partial = await evidence(app.state.rt, owner, data.q)
+        return {"sources": docs, "snapshot": revision, "partial": partial}
+
+    async def run(owner, api_key, operation, question, save, sources=None):
+        rt = app.state.rt
+        started = monotonic()
+        rid = uuid4().hex
+        status = 500
+        result = None
+        try:
+            snapshot = None
+            partial = False
+            if sources is None:
+                sources, snapshot, partial = await evidence(rt, owner, question)
+            if sources:
+                async with rt.slot(rt.provider):
+                    result = await llm.generate(
+                        rt.client, api_key, operation + " — " + question, sources
+                    )
+            else:
+                result = {
+                    "answer": "No relevant indexed evidence. Try a filename or exact symbol.",
+                    "sources": [],
+                    "cited": [],
+                    "warning": "Insufficient context",
+                }
+            result.update(snapshot=snapshot, partial=partial, request_id=rid)
+            if operation == "Debug":
+                result["result"] = result["answer"]
+            status = 200
+            return result
+        except HTTPException as exc:
+            status = exc.status_code
+            raise
+        finally:
+            persist = save and status == 200
+            await rt.db.record(
+                (
+                    rid,
+                    owner,
+                    int(time()),
+                    operation,
+                    status,
+                    int(1000 * (monotonic() - started)),
+                    question if persist else None,
+                    json_dumps(result) if persist else None,
+                )
+            )
+
+    @app.post("/query")
+    @app.post("/api/query")
+    async def query(data: Question, owner=Depends(admission), api_key=Depends(key)):
+        return await run(owner, api_key, "Ask", data.q, data.save)
+
+    @app.post("/debug")
+    @app.post("/api/debug")
+    async def debug(data: Debug, owner=Depends(admission), api_key=Depends(key)):
+        return await run(
+            owner, api_key, "Debug", data.error + "\n" + data.code, data.save
+        )
+
+    @app.post("/api/answer")
+    async def selected(data: Selected, owner=Depends(admission), api_key=Depends(key)):
+        docs = [dict(id=i, **d.model_dump()) for i, d in enumerate(data.sources, 1)]
+        return await run(owner, api_key, data.mode, data.q, data.save, docs)
+
+    @app.get("/api/history")
+    async def history(
+        owner=Depends(admission), before: int = Query(2**63 - 1, gt=0, le=2**63 - 1)
+    ):
+        return await asyncio.to_thread(app.state.rt.db.history, owner, before)
+
+    @app.delete("/api/history")
+    async def forget(owner=Depends(admission)):
+        if app.state.rt.active[owner] > 1:
+            raise HTTPException(409, "Wait for active requests to finish.")
+        await asyncio.to_thread(app.state.rt.db.forget, owner)
+        return {"deleted": True}
+
+    static = static or os.getenv("DEVINTEL_UI")
+    if static:
+        app.mount("/", StaticFiles(directory=static, html=True), name="workspace")
+    else:
+
+        @app.get("/")
+        async def home():
+            return {"message": "DevIntel API is running."}
+
+    return app
 
 
-@app.post("/query")
-def query(
-    request: QueryRequest,
-    session_id: str = Header(alias="X-DevIntel-Session-ID"),
-    api_key: str = Header(alias="X-Gemini-API-Key"),
-):
-    vector_store = get_session_vector_store(require_session_id(session_id))
-    api_key = require_gemini_api_key(api_key)
-    try:
-        context = retrieve_context(request.q.strip(), vector_store)
-        answer = generate_answer(request.q.strip(), context, api_key)
-        score = evaluate_response(request.q, answer, context)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise_gemini_error(exc)
-
-    return {"answer": answer, "score": score}
-
-
-@app.post("/debug")
-def debug(
-    request: DebugRequest,
-    session_id: str = Header(alias="X-DevIntel-Session-ID"),
-    api_key: str = Header(alias="X-Gemini-API-Key"),
-):
-    vector_store = get_session_vector_store(require_session_id(session_id))
-    api_key = require_gemini_api_key(api_key)
-    try:
-        result = debug_error(request.error.strip(), request.code.strip(), vector_store, api_key)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise_gemini_error(exc)
-    return {"result": result}
-
-
-@app.get("/")
-def home():
-    return {"message": "DevIntel API is running."}
-
-
-app.add_middleware(
-    CORSMiddleware,
-    # Configure DEVINTEL_ALLOWED_ORIGINS with a comma-separated production allowlist.
-    allow_origins=allowed_origins,
-    allow_credentials=False,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type", "X-DevIntel-Session-ID", "X-Gemini-API-Key"],
-)
+if os.getenv("RENDER") == "true":
+    os.environ.setdefault("DEVINTEL_RETRIEVAL", "lexical")
+    os.environ.setdefault(
+        "DEVINTEL_UI", str(Path(__file__).resolve().parents[1] / "web")
+    )
+    os.environ.setdefault("DEVINTEL_PENDING", "128")
+    os.environ.setdefault("DEVINTEL_PROVIDER", "8")
+    os.environ.setdefault("DEVINTEL_ALLOWED_ORIGINS", "")
+app = create_app()

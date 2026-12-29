@@ -1,0 +1,136 @@
+import React, {useEffect, useRef, useState} from 'react'
+import {askSupport, containsCredential, quickHelp, suggest} from './support.js'
+import './help.css'
+
+function Bot() {
+  return <svg aria-hidden width="26" height="26" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+    <path d="M14 4v4M12 4h4M3 14H1m26 0h-2"/>
+    <rect x="4" y="8" width="20" height="15" rx="6"/>
+    <path d="M10 14v3m8-3v3" strokeWidth="2.8"/>
+  </svg>
+}
+
+export default function Help({page, apiKey, partial, issue, modal, navigate}) {
+  const [open,setOpen] = useState(false)
+  const [mode,setMode] = useState('guide')
+  const [draft,setDraft] = useState('')
+  const [messages,setMessages] = useState([])
+  const [pending,setPending] = useState(false)
+  const [warning,setWarning] = useState('')
+  const box = useRef(null)
+  const launcher = useRef(null)
+  const log = useRef(null)
+  const controller = useRef(null)
+  const ai = mode==='ai'
+
+  useEffect(()=>()=>{
+    controller.current?.abort()
+    controller.current=null
+  },[])
+  useEffect(()=>{
+    if(open && !modal) box.current?.focus({preventScroll:true})
+  },[open,modal])
+  useEffect(()=>{
+    if(log.current) log.current.scrollTop=log.current.scrollHeight
+  },[messages,open,modal,pending])
+
+  function clear() {
+    controller.current?.abort()
+    controller.current=null
+    setPending(false)
+    setMessages([])
+    setWarning('')
+    setDraft('')
+    box.current?.focus()
+  }
+  function minimize(){
+    setOpen(false)
+    launcher.current?.focus({preventScroll:true})
+  }
+  function jump(action) {
+    minimize()
+    navigate(action)
+  }
+  async function send(raw,topic) {
+    const question=raw.trim()
+    if(!question || pending) return
+    if(containsCredential(question,apiKey)){
+      setWarning('That looks like a credential. Remove it and use the Gemini key field for setup.')
+      return
+    }
+    if(ai && !apiKey) { navigate('Gemini key'); return }
+    setWarning('')
+    if(!topic) setDraft('')
+    const item={question,mode}
+    const append=extra=>setMessages([...messages.slice(-19),{...item,...extra}])
+    if(!ai) { append(quickHelp(question,topic)); return }
+    const request=new AbortController()
+    controller.current=request
+    const timeout=setTimeout(()=>request.abort(),45000)
+    setPending(true)
+    append({})
+    try {
+      const answer=await askSupport({question,page,history:messages,key:apiKey,signal:request.signal})
+      if(controller.current===request) append({answer})
+    } catch(e) {
+      if(controller.current===request) append({error:true,answer:request.signal.aborted?
+        'The request timed out. Try again or use Quick help.':
+        e instanceof TypeError?'Connection failed. Try Quick help while offline.':e.message})
+    } finally {
+      clearTimeout(timeout)
+      if(controller.current===request) {
+        controller.current=null
+        setPending(false)
+      }
+    }
+  }
+  if(modal) return null
+  return <div className="help-dock" onKeyDown={e=>{if(e.key==='Escape' && open) minimize()}}>
+    <button className="help-launch" ref={launcher} aria-label={open?'Minimize DevIntel Help':'Open DevIntel Help'}
+      aria-expanded={open} aria-controls={open?'help-panel':undefined} title="DevIntel Help"
+      onClick={()=>open?minimize():setOpen(true)}>
+      {open?<svg aria-hidden width="22" height="22" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7" fill="none" stroke="currentColor" strokeWidth="2"/></svg>:<Bot/>}
+    </button>
+    {open && <section id="help-panel" aria-label="DevIntel Help">
+      <header>
+        <Bot/><strong>DevIntel Help</strong>
+        <button onClick={clear} disabled={!messages.length&&!draft&&!warning} aria-label="Clear help chat">Clear</button>
+        <button onClick={minimize} aria-label="Close help" className="help-close">×</button>
+      </header>
+      <div className="help-modes">
+        <button aria-pressed={!ai} disabled={pending} onClick={()=>{setMode('guide');setWarning('')}}>Quick help</button>
+        <button aria-pressed={ai} disabled={pending} onClick={()=>{setMode('ai');setWarning('')}}>Gemini AI</button>
+      </div>
+      <div className="help-scroll" ref={log}>
+        <div className="help-intro">How can I help with {page}?</div>
+        {!messages.length && !ai && <div className="help-options">
+          {suggest(page,partial,issue).map(t=><button key={t.id} onClick={()=>send(t.question,t.id)}>{t.question}<span>↗</span></button>)}
+        </div>}
+        <div role="log" aria-label="Help conversation" aria-live="polite">
+          {messages.map((item,i)=><div key={i} className="help-turn">
+            <div className="help-question">{item.question}</div>
+            <small>{item.mode==='ai'?'Gemini AI':'Quick help'}</small>
+            <div>{item.answer || 'Thinking…'}</div>
+            {item.action && <button className="help-action" onClick={()=>jump(item.action)}>{item.action} →</button>}
+          </div>)}
+        </div>
+      </div>
+      <form onSubmit={e=>{e.preventDefault();send(draft)}}>
+        <div className="help-note">{ai?
+          'Google receives this question, your page name and up to 3 recent AI exchanges. Keep secrets out of chat.':
+          'Built-in answers · Stays in this tab'}</div>
+        {warning && <div role="alert">{warning}</div>}
+        {ai && !apiKey && <button type="button" className="help-action" onClick={()=>navigate('Gemini key')}>Connect Gemini key →</button>}
+        <div className="help-entry">
+          <textarea rows="2" ref={box} maxLength={1200} value={draft} aria-label="Help question"
+            placeholder={ai?'Ask Gemini about DevIntel…':'Ask how to use DevIntel…'}
+            onChange={e=>{setDraft(e.target.value);setWarning('')}}
+            onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send(draft)}}}/>
+          <button type="submit" className="primary" disabled={pending||!draft.trim()||(ai&&!apiKey)} aria-label={ai?'Send to Gemini':'Get quick help'}>
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden><path d="M12 21V4M5 11l7-7 7 7" fill="none" stroke="currentColor" strokeWidth="2.2"/></svg>
+          </button>
+        </div>
+      </form>
+    </section>}
+  </div>
+}

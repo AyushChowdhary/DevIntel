@@ -1,7 +1,6 @@
-fastapi
-uvicorn
-gitpython
-sentence-transformers
-faiss-cpu
-numpy
-google-genai
+fastapi==0.136.0
+uvicorn==0.45.0
+httpx==0.28.1
+pydantic==2.13.3
+numpy==2.4.4
+faiss-cpu==1.13.2
