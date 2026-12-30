@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How to search a GitHub repository and review changes | DevIntel</title>
+<meta name="description" content="Find a definition, trace imports and compare two commits or local folders with DevIntel. Export a checklist of files to review.">
+<link rel="canonical" href="https://devintel1.onrender.com/guide.html">
+<link rel="icon" href="/icon.svg">
+<style>
+:root{color-scheme:light dark;--accent:#c1fa79;background:#0b0d0e;color:#eef2ef;font:17px/1.65 system-ui}
+@media(prefers-color-scheme:light){:root{background:#fffef9;color:#152844;--accent:#234fb5}}
+body{max-width:42rem;margin:5vh auto;padding:0 6vw 5vh}a,small{color:var(--accent);font-weight:600}h1{font-size:clamp(2.2rem,6vw,3.6rem);letter-spacing:-.055em;line-height:1.07}h2{letter-spacing:-.03em;font-size:1.4rem;margin-top:2rem}code{overflow-wrap:anywhere}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #8886;padding:1rem 0 2rem}a{text-underline-offset:4px}small{font:14px monospace}
+</style></head><body>
+<header><small>DEVINTEL / GUIDE</small><a href="/">Open workspace →</a></header>
+<main><h1>From a bug report to a review checklist</h1>
+<p>Suppose a search result points to the wrong line. Here’s how to find the code responsible and decide what to test before merging a fix.</p>
+<h2>01 &nbsp; Index the code you want to inspect</h2>
+<p>Paste the public repository URL in DevIntel. To follow this walkthrough, use <a href="https://github.com/AyushChowdhary/DevIntel">DevIntel’s own repository</a>. Choose a branch or commit if needed. For a private project, open a local folder. Index up to 120 supported files of 128 KB each. Choose a smaller subfolder for larger projects.</p>
+<h2>02 &nbsp; Locate the matching line</h2>
+<p>In Files, filter paths by <code>frontend/src</code>. Expand Find text and enter <code>findLines</code>. Select Whole identifier to exclude longer names. Open the definition in <code>review.js</code> and check how the code converts a zero-based index to a line number.</p>
+<h2>03 &nbsp; Decide what to retest</h2>
+<p>In Impact, select <code>frontend/src/review.js</code>. Follow the direct import into <code>Changes.jsx</code>. Retest both file search and comparisons. Dynamic imports and aliases can escape the import graph, so confirm the callers in source.</p>
+<h2>04 &nbsp; Compare revisions</h2>
+<p>In Changes, enter the earlier commit or branch, or select the previous local folder. Inspect Before and After at the first difference. Mark each file as reviewed and export the Markdown checklist before refreshing. Only indexed paths are compared. A rename can appear as a removal and addition.</p>
+<h2>When should I use AI?</h2>
+<p>Search and comparisons work without a key. To ask Gemini about a result, review the selected excerpts first. They are sent for processing with your question. Keep credentials and confidential material out of prompts.</p>
+<a href="/">Start a code review →</a></main></body></html>

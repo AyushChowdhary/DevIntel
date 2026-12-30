@@ -1,6 +1,6 @@
 # DevIntel
 
-[Open the hosted React workspace](https://devintel-1ybmyl.v2.appdeploy.ai/)
+[Open DevIntel](https://devintel1.onrender.com/) · [Code review guide](https://devintel1.onrender.com/guide.html)
 
 Use the start screen or **Add repository** to read a public GitHub URL or a local folder. Press Cmd/Ctrl + K to focus search. Try a symbol name or an architecture question. Open matches to inspect source lines. Ask, Debug and Review set the task for Gemini. Export session notes as Markdown from History before changing repositories or reloading.
 

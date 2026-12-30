@@ -18,6 +18,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field, ConfigDict
 
 from app.services import github_loader as git, rag, llm
@@ -352,7 +353,18 @@ def create_app(path=None, transport=None, static=None):
 
     static = static or os.getenv("DEVINTEL_UI")
     if static:
-        app.mount("/", StaticFiles(directory=static, html=True), name="workspace")
+        class WorkspaceFiles(StaticFiles):
+            async def get_response(self, path, scope):
+                response = await super().get_response(path, scope)
+                # Vite fingerprints asset names. Always revalidate the entry point.
+                response.headers["Cache-Control"] = (
+                    "public, max-age=31536000, immutable"
+                    if path.startswith("assets/") else "no-cache"
+                )
+                return response
+
+        ui = GZipMiddleware(WorkspaceFiles(directory=static, html=True), minimum_size=1024, compresslevel=5)
+        app.mount("/", ui, name="workspace")
     else:
 
         @app.get("/")

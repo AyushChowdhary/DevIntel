@@ -7,7 +7,7 @@ import Changes, {Find} from './Changes';
 import Impact from './Impact';
 import {permalink} from './graph.js';
 import React, { useState, useEffect, useRef } from 'react';
-import Markdown from 'react-markdown';
+const Markdown = React.lazy(() => import('react-markdown'));
 import Start from './Start';
 import { folder, github, rank, ask, language } from './workspace';
 
@@ -95,18 +95,21 @@ export default function App() {
   const input = useRef(null);
   const picker = useRef(null);
   const { files } = repo;
-  const stats = {};
-  let total = 0;
-  for (const f of files) {
-    const count = f.text.split('\n').length;
-    total += count;
-    const lang = language(f.path);
-    stats[lang] = (stats[lang] || 0) + count;
-  }
-  const languages = Object.entries(stats).sort((a, b) => b[1] - a[1]);
-  const visible = files.filter(f =>
+  const {total,languages} = React.useMemo(()=>{
+    const stats = {};
+    let total = 0;
+    for (const f of files) {
+      const count = f.text.split('\n').length;
+      total += count;
+      const lang = language(f.path);
+      stats[lang] = (stats[lang] || 0) + count;
+    }
+    const languages = Object.entries(stats).sort((a, b) => b[1] - a[1]);
+    return {total,languages};
+  },[files]);
+  const visible = React.useMemo(()=>files.filter(f =>
     f.path.toLowerCase().includes(filter.toLowerCase())
-  );
+  ),[files,filter]);
   useEffect(() => {
     function shortcut(e) {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k' && !modal) {
@@ -242,7 +245,7 @@ export default function App() {
           <button className="key-control" aria-label={key ? 'Manage key' : 'Gemini key'} onClick={() => show('Gemini key')}>
             <Icon name="Key" />
             <span>{key ? 'Manage key' : 'Gemini key'}</span>
-            <b className={key ? 'green' : ''} />
+
           </button>
           {files.length>0 && <button
             className="primary"
@@ -406,6 +409,7 @@ export default function App() {
               </>}
               {current.answer && (
                 <div className="answer">
+                  <React.Suspense fallback={<p>Formatting answer…</p>}>
                   <Markdown
                     skipHtml
                     disallowedElements={['img', 'a']}
@@ -413,6 +417,7 @@ export default function App() {
                   >
                     {current.answer}
                   </Markdown>
+                  </React.Suspense>
                 </div>
               )}
               {current.hits.length === 0 ? (

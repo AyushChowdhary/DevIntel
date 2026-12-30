@@ -40,6 +40,6 @@ export default function Start({busy,error,loadURL,chooseFolder,input}) {
       </button>
       <p>Local search stays in this tab. AI is optional.</p>
     </div>
-    <p className="bounds">Up to 120 supported files per import, 128 KB each. For larger projects, select a subfolder.</p>
+    <p className="bounds">Up to 120 supported files per import, 128 KB each. For larger projects, select a subfolder. <a className="link" href="/guide.html" target="_blank" rel="noreferrer">Code review guide ↗</a></p>
   </section>
 }

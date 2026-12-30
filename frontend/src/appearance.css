@@ -8,13 +8,9 @@
   color:#abb6b8; background:#171b1c; border:1px solid #373e40; border-radius:24px;
 }
 .bottom button.appearance:hover {border-color:var(--acid)}
-.bottom button.appearance svg {display:block}
-.appearance::before {
-  content:''; position:absolute; z-index:-1; top:3px; left:4px;
-  width:26px; height:26px; border-radius:50%; transform:translateX(32px);
-  background:var(--acid); box-shadow:0 2px 6px #07121b30;
-}
-.appearance svg:last-child {color:#15250d}
+.bottom button.appearance svg {display:block;pointer-events:none}
+.bottom button.appearance {cursor:default;caret-color:transparent;user-select:none}
+.appearance svg:last-child {color:var(--acid)}
 .identity .daybreak {opacity:0}
 :root[data-theme=light] {
   color-scheme:light;
@@ -24,8 +20,7 @@
   --lang-3:#94589b; --lang-4:#b78825; --lang-5:#b82e62;
 }
 [data-theme=light] .bottom .appearance {background:#e4e9f2; color:#50627e; border-color:#ccd4df}
-[data-theme=light] .appearance::before {transform:translateX(0)}
-[data-theme=light] .appearance svg:first-child {color:white}
+[data-theme=light] .appearance svg:first-child {color:var(--acid)}
 [data-theme=light] .appearance svg:last-child {color:#50627e}
 [data-theme=light] aside {background:#fffef9}
 [data-theme=light] button {color:#465672}
@@ -71,7 +66,7 @@
     to {clip-path:circle(var(--radius) at var(--origin))}
   }
   @supports not selector(::view-transition-new(root)) {
-    :root,aside,.identity::before,.identity .terrain,.composer,.panel,button,.appearance::before,.row strong,.lang,.meta,.meta span,.eyebrow,p {
+    :root,aside,.identity::before,.identity .terrain,.composer,.panel,button,.row strong,.lang,.meta,.meta span,.eyebrow,p {
       transition:background-color .35s,color .35s,opacity .4s,border-color .35s,transform .35s;
     }
   }
@@ -91,5 +86,4 @@
   body .bottom .primary svg {display:none}
   body aside {padding-inline:2%;gap:3px}
   .bottom button.appearance {width:60px;padding-inline:6px}
-  .appearance::before {transform:translateX(26px);left:3px}
 }
