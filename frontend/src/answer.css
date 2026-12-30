@@ -140,3 +140,12 @@
   .di-match-tools label:has(input){min-height:44px}
   .di-saved{padding-inline:12px}
 }
+
+.di-quick{margin-bottom:20px}
+.di-quick .di-byline{margin-bottom:12px}
+.di-quick .di-prose{max-width:82ch}
+.di-quick .di-prose p:last-child{margin-bottom:0}
+
+.direct-answer{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap;margin:14px 0}
+.direct-answer small{flex:1 1 230px;line-height:1.5;color:var(--muted)}
+.direct-answer button{min-height:44px}

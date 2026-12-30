@@ -2,7 +2,7 @@
 
 [Open DevIntel](https://devintel1.onrender.com/) · [Code review guide](https://devintel1.onrender.com/guide.html)
 
-Use the start screen or **Add repository** to read a GitHub URL or a local folder. Press Cmd/Ctrl + K to focus search. Try a symbol name or an architecture question. Open matches to inspect source lines. Ask, Debug and Review set the task for your selected model. Export session notes as Markdown from History before changing repositories or reloading.
+Use the start screen or **Add repository** to read a GitHub URL or a local folder. Press Cmd/Ctrl + K to focus search. Try a symbol name or an architecture question. Quick answer explains recognizable code patterns locally and links to the matching excerpts. It can miss context. Open matches to inspect source lines. For deeper answers, review the excerpts and choose Explain with your provider. With a configured model and server saving off, Ask directly sends up to five top matches along with your question. Ask, Debug and Review set the task for your selected model. Export session notes as Markdown from History before changing repositories or reloading.
 
 ## Studio
 

@@ -397,3 +397,32 @@ test('help routes new features to commands and avoids guessing about unrelated i
 test('ignore code array indexing when checking numeric citations',()=>{
   assert.equal(verify('Use `items[0]` or items[1]',[])[0].status,'No citation')
 })
+
+import {explain} from './src/explain.js'
+test('quick answers describe behavior with a matching source without a provider',()=>{
+  const files=[{path:'math.py',text:'def multiply(a, b):\n    return a * b'}]
+  const q='What does multiply do?'
+  const [note]=explain(q,rank(files,q))
+  assert.match(note.text,/product/)
+  assert.equal(note.hit.file,files[0])
+})
+test('architecture and authentication distinguish code from mentions',()=>{
+  const files=[{path:'ui.jsx',text:'createRoot(root).render(<App/>)'},
+    {path:'main.py',text:'from fastapi import FastAPI\n'+'\n'.repeat(50)+'app = FastAPI()'},
+    {path:'auth.js',text:'// jwt.verify(token)\nconst headers = {Authorization: token}' }]
+  const q='Explain the architecture'
+  const notes=explain(q,rank(files,q))
+  assert.ok(notes.some(n=>n.text.includes('React')))
+  assert.ok(notes.some(n=>n.text.includes('FastAPI')&&n.hit.line===52))
+  const auth='How does authentication work?'
+  assert.match(explain(auth,rank(files,auth))[0].text,/does not show/)
+  files.push({path:'verify.js',text:'jwt.verify(token, secret)'})
+  assert.ok(explain(auth,rank(files,auth)).some(n=>n.text.includes('checks a signed token')))
+})
+test('queries explain operations and unknown requests acknowledge missing evidence',()=>{
+  const files=[{path:'query.sql',text:'SELECT id FROM invoices'}]
+  const q='Find database queries'
+  assert.match(explain(q,rank(files,q))[0].text,/reads rows from the `invoices`/)
+  assert.match(explain('missing',[])[0].text,/couldn’t find evidence/)
+  assert.match(explain('KeyError: account',[],'Debug')[0].text,/absent/)
+})

@@ -1,5 +1,6 @@
 import React,{useState,useEffect,useRef} from 'react'
 import {AnswerBody,CodeBlock,Copy,Glyph} from './Answer.jsx'
+import {explain} from './explain.js'
 import {permalink} from './graph.js'
 import {serverEnabled} from './server.js'
 
@@ -20,6 +21,7 @@ function Path({path,line}){
 function Matches({current,repo,cap,more,busy,view,toggle,progress,update}){
   const [filter,set]=useState('')
   const hits=current.hits.filter(h=>h.file.path.toLowerCase().includes(filter.trim().toLowerCase()))
+  if(!current.hits.length)return null
   return <div className="di-matches">
     <div className="match-head"><h2>Matching files <span>{hits.length}</span></h2>
       {current.hits.length>5&&<input type="search" value={filter} aria-label="Filter matching paths" placeholder="Filter by path" onChange={e=>set(e.target.value)}/>}
@@ -48,6 +50,21 @@ function Matches({current,repo,cap,more,busy,view,toggle,progress,update}){
   </div>
 }
 
+function QuickAnswer({current,view}){
+  const notes=React.useMemo(()=>explain(current.q,current.hits,current.mode),[current.q,current.hits,current.mode])
+  return <article className="di-paper di-quick" aria-label="Quick answer">
+    <div className="di-byline"><span className="di-emblem"><Glyph name="spark"/></span>
+      <div><strong>Quick answer</strong><small>Local analysis</small></div>
+      <Copy value={notes.map(n=>n.text+(n.hit?' ('+n.hit.file.path+':'+n.hit.line+')':'')).join('\n\n')} label="Copy answer"/>
+    </div>
+    <div className="di-prose">{notes.map(({text,hit},i)=><p key={i}>
+      {text.split('`').map((part,j)=>j%2?<code key={j}>{part}</code>:part)}
+      {hit&&<> <button className="inline-ref" title={hit.file.path+' · L'+hit.line}
+        aria-label={'Open '+hit.file.path+' near line '+hit.line} onClick={()=>view(hit)}>[{current.hits.indexOf(hit)+1}]</button></>}
+    </p>)}</div>
+  </article>
+}
+
 export default function Results(props){
   const {current,provider,view,busy,save,setSave,generate,launch,edit}=props
   const [matches,show]=useState(false)
@@ -68,7 +85,7 @@ export default function Results(props){
     <div className="di-meter" aria-hidden>{[1,2,3,4,5].map(i=><span key={i} className={i<=selected.length?'filled':''}/>)}</div>
     <p>{provider==='Ollama'?'Uses your local Ollama model.':'Review your question and selected code before sending them to '+provider+'.'}</p>
     {serverEnabled&&provider!=='Ollama'&&<label><input type="checkbox" checked={save} disabled={!!busy} onChange={e=>setSave(e.target.checked)}/>Save answers on server for up to 7 days. Restarts may clear them.</label>}
-    <button className="primary" disabled={!!busy||!selected.length} onClick={generate}><Glyph name="spark"/>{pending?'Generating…':(answer?'Regenerate with ':mode+' ')+provider}</button>
+    <button className="primary" disabled={!!busy||!selected.length} onClick={generate}><Glyph name="spark"/>{pending?'Generating…':(answer?'Regenerate with ':'Explain with ')+provider}</button>
   </div>
   return <section className="results di-results" ref={root} aria-label="Repository response">
     <div className="di-question">
@@ -78,6 +95,7 @@ export default function Results(props){
       <div className="di-query">{long&&!full?cut+'…':q}</div>
       {long&&<button className="di-expand" onClick={()=>setFull(!full)} aria-expanded={full}>{full?'Show less':'Read full request'}</button>}
     </div>
+    {!answer&&<QuickAnswer current={current} view={view}/>}
     {answer&&<div className="di-tabs">
       <button aria-pressed={reading} onClick={()=>show(false)}>{label}</button>
       <button aria-pressed={!reading} onClick={()=>show(true)}>Files · {current.hits.length}</button>

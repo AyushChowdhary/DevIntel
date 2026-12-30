@@ -220,7 +220,7 @@ export default function App() {
     finally{job.current=null;wait('')}
   }
   const sizeProps={large,onChange:setLarge,busy:job.current?busy:'',cancel:()=>job.current?.abort()}
-  function stage(action,q,matches){
+  function stage(action,q,matches,direct=false){
     if(busy)return
     if((key && q.includes(key))||(token&&q.includes(token))){warn('Remove your API key first.');go('Overview');return}
     latest.current++
@@ -230,23 +230,24 @@ export default function App() {
     const result={q:q.slice(0,2000),mode:action,hits,selected:hits.slice(0,5).map(h=>h.file.path),id:crypto.randomUUID()}
     setHistory(h=>[result,...h].slice(0,25));setCurrent(result);setQuery(result.q);setMode(action)
     go('Search');warn('');setCap(50)
+    if(direct===true&&hits.length)generate(result)
     input.current?.blur()
     requestAnimationFrame(()=>document.querySelector('.results')?.scrollIntoView({block:'start'}))
   }
-  function search(q) {
+  function search(q,direct=false) {
     if(!q.trim() || busy)return
     if((key && q.includes(key))||(token&&q.includes(token))){warn('Remove your API key before searching.');return}
-    if(!repo.large || !window.Worker) return stage(mode,q,rank(files,q))
+    if(!repo.large || !window.Worker) return stage(mode,q,rank(files,q),direct)
     const id=++latest.current
     const fresh=!worker.current
     try{
       if(fresh)worker.current=new Worker(new URL('./search.worker.js',import.meta.url),{type:'module'})
-    }catch{return stage(mode,q,rank(files,q))}
+    }catch{return stage(mode,q,rank(files,q),direct)}
     wait('Searching…')
     worker.current.onmessage=({data})=>{
       if(data.id!==latest.current)return
       const byPath=new Map(files.map(f=>[f.path,f]))
-      wait('');stage(mode,q,data.items.map(({path,...h})=>({...h,file:byPath.get(path)})))
+      wait('');stage(mode,q,data.items.map(({path,...h})=>({...h,file:byPath.get(path)})),direct)
     }
     worker.current.onerror=()=>{worker.current?.terminate();worker.current=null;wait('');warn('Background search failed. Try a smaller scope.')}
     worker.current.postMessage({id,query:q,files:fresh?files:undefined})
@@ -258,7 +259,7 @@ export default function App() {
     setCurrent(next);
     setHistory(items=>items.map(h=>h.id===next.id?next:h));
   }
-  async function generate() {
+  async function generate(current) {
     if (!key && provider!=='Ollama') {
       show('Gemini key');
       return;
@@ -487,6 +488,10 @@ export default function App() {
                     </span>
                   </header>
                 </form>
+                {(key||provider==='Ollama')&&!save&&<div className="direct-answer">
+                  <button className="outline" disabled={!!busy||!query.trim()} onClick={()=>search(query,true)}>Ask {provider} directly</button>
+                  <small>Sends your question and up to five top matches to {provider==='Ollama'?'your local model':provider}. Use search to review them first.</small>
+                </div>}
                 <div className="prompts">
                   {prompts.map(q => (
                     <button
@@ -506,7 +511,7 @@ export default function App() {
           )}
           {page === 'Search' && current && (
             <ToolBoundary back={()=>go('Overview')}>
-              <Results error={!modal?error:''} key={current.id} {...{current,repo,provider,view,busy,save,setSave,generate,cap,toggle,progress,update}}
+              <Results error={!modal?error:''} key={current.id} {...{current,repo,provider,view,busy,save,setSave,generate:()=>generate(current),cap,toggle,progress,update}}
                 more={()=>setCap(cap+50)}
                 edit={fresh=>{
                   setQuery(fresh?'':current.q);setMode(fresh?'Ask':current.mode);go('Overview');warn('')
