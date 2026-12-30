@@ -132,3 +132,9 @@ The benchmark uses in-process ASGI with distinct simulated sessions, one short e
 The separate retrieval test uses the real local model and FAISS on the API's own source. It simulates GitHub with a local archive, restarts the app, verifies cache restoration and checks the expected file among the top three hits for four questions. The optional load run repeats those questions with ten concurrent clients. The local run completed 1,000 retrievals in 4.34 seconds with a p95 of 46.9 ms on nine files and 30 chunks. These small synthetic workloads do not establish production capacity or general answer accuracy.
 
 Do not commit .env files. Revoke any credentials previously committed to Git history.
+
+## Reviewing a change
+
+Index the target revision, open Changes and supply the earlier branch, tag or commit. For a local comparison choose the older folder with the same directory layout. The tab compares indexed text by path, including whitespace. It combines caller estimates from both snapshots and shows the first differing line. Before and After open the two sources. Renames and files crossing the eligibility limits can appear as additions or removals. Export the Markdown checklist before replacing the comparison or reloading. It includes paths and review status, without source text.
+
+In Files, narrow the path and open Find text. Searches are literal, with optional case and whole identifier matching (ASCII letters, digits, underscores and dollar signs). Refine the query for more than 500 matching lines.

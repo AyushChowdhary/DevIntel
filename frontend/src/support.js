@@ -4,17 +4,19 @@ const topics = {
   limit: ['Why are some files missing?', 'DevIntel reads up to 120 eligible source files per import, each at most 128 KB. Empty files, hidden paths, generated folders, unsupported types and some sensitive filenames are skipped. Try importing a smaller subfolder or opening that folder locally.', 'Add repository'],
   failed: ['Why did my import fail?', 'Use the public repository root URL, without /tree/ or /blob/. Try leaving both optional fields empty to check the default branch. If GitHub is rate limiting requests or the project is private, open a local folder.', 'Add repository'],
   key: ['How do I connect Gemini?', 'Open Gemini key, paste your own API key in the password field and choose Use key for this session. Never paste it into chat. Reloading clears it. If Google rejects a request, check model access, quota and the key in Google AI Studio.', 'Gemini key'],
+  changes: ['How do I compare revisions?', 'Open Changes. Enter a base branch, tag or commit, or choose an earlier local folder. Compare against the current index, open Before and After, and export your checklist before refreshing or switching repositories.', 'Changes'],
   impact: ['How do I trace a change?', 'Open Impact and select a file. Direct callers import it themselves. Level 2 callers import one of those files. Click a caller to see its import line. Only indexed local Python, JavaScript and TypeScript imports are traced. Aliases and dynamic imports can be missed.', 'Impact'],
   search: ['How do I search the code?', 'Open Overview and type a filename, symbol or question. Press Enter to search. Exact identifiers work well. Open a result to inspect the matching line. For no matches, try a shorter word or check that the file appears under Files.', 'Overview'],
   debug: ['How do I debug an error?', 'In Overview choose Debug. Enter a short error message or stack trace with secrets removed. Search, check the relevant excerpts, then choose Debug Gemini. You can also inspect the matching lines without a key.', 'Overview'],
   ask: ['How do I get an AI answer?', 'Search from Overview in Ask, Debug or Review mode. Select one to five relevant excerpts and use the Gemini button above the results. If you just added a key, click the button again. This corner chat explains DevIntel and cannot inspect your project.', 'Overview'],
-  files: ['How do I open a file?', 'Open Files and filter by part of its path. Select a row to read it. For a specific line, search for a symbol from Overview and choose Open file under the match.', 'Files'],
+  files: ['How do I open a file?', 'Open Files and filter by part of its path. Expand Find text to search within those paths. Select a row to read it. For a specific line, search for a symbol from Overview and choose Open file under the match.', 'Files'],
   history: ['How can I save my findings?', 'Open History and choose Export notes to download Markdown. History keeps the latest 25 searches in this tab. Export before refreshing the index, switching projects or reloading. Help chat is separate and is never exported.', 'History'],
   privacy: ['What gets sent to Gemini?', 'Local search and Quick help run in your browser. Repository AI sends your question and checked excerpts to Google. Help AI sends the page name and recent AI chat messages only, with your key in the request header. Avoid sharing private code or credentials. Clear chat removes this conversation from the tab.'],
   theme: ['How do I change the theme?', 'Use the sun and moon switch beside the key button. Light mode has a sunrise and dark mode has a wireframe landscape. Your preference is saved when browser storage is available. Reduced motion follows your device settings.'],
   refresh: ['How do I update my index?', 'For GitHub projects, export notes first, then use Refresh index beside the commit ID. A pinned commit stays fixed. To change revision, use Add repository with a different branch or commit. Local folders must be reopened.', 'Add repository'],
 }
 const rules = [
+  ['changes',/compare|checklist|revisions|diff\b/],
   ['privacy',/privacy|private data|secure|safe|sent|send|upload.*google|share|store.*key/],
   ['theme',/theme|dark|light mode|sunrise|appearance|animation/],
   ['key',/api.?key|quota|429|401|403|connect.*gemini|gemini.*(error|fail|work|key)|invalid key|key\b/],
@@ -31,7 +33,7 @@ const rules = [
 ]
 export function suggest(page, partial, issue) {
   const first = issue || (partial && 'limit') || ({
-    Overview:'import', Files:'files', Search:'ask', History:'history', Impact:'impact'
+    Overview:'import', Files:'files', Search:'ask', History:'history', Impact:'impact', Changes:'changes'
   })[page] || 'search'
   return [...new Set([first, page==='Search'?'debug':'search','key','privacy'])].slice(0,3)
     .map(id=>({id,question:topics[id][0]}))

@@ -141,3 +141,21 @@ test('same-origin backend only gets selected excerpts, with explicit history cho
   assert.equal(store.size,1)
   assert.equal(opts.headers['X-DevIntel-Session-ID'],mock.mock.calls[1].arguments[1].headers['X-DevIntel-Session-ID'])
 })
+
+import {compare,findLines} from './src/review.js'
+test('Review includes previous and current consumers and excludes unchanged files',()=>{
+  const a={path:'a.js',text:'one\ntwo'}, b={path:'b.js',text:"import './a'"}
+  const c={path:'c.js',text:"import './a'"}, d={path:'d.js',text:"import './b'"}
+  const rows=compare([a,b,d],[{...a,text:'one\nthree'},c,d])
+  assert.deepEqual(rows[0].affected,['b.js','d.js','c.js'].sort())
+  assert.equal(rows[0].line,2)
+  assert.deepEqual(rows.map(r=>r.kind),['Modified','Removed','Added'])
+  assert.deepEqual(compare([a],[a]),[])
+})
+test('Find text handles punctuation literally, case, whole symbols and large results',()=>{
+  const files=[{path:'foo.py',text:'fooBar\nFOO\nfoo()\n.*[x]'}]
+  assert.deepEqual(findLines(files,'foo',false,true).map(x=>x.line),[2,3])
+  assert.deepEqual(findLines(files,'foo',true,true).map(x=>x.line),[3])
+  assert.equal(findLines(files,'.*[x]',false,false)[0].line,4)
+  assert.equal(findLines([{text:'a\n'.repeat(1000)}],'a').length,501)
+})

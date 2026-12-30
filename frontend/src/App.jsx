@@ -3,6 +3,7 @@ import Saved from './Saved';
 import Help from './Help.jsx';
 import {ThemeSwitch, Daybreak} from './Appearance';
 import Terrain from './Terrain';
+import Changes, {Find} from './Changes';
 import Impact from './Impact';
 import {permalink} from './graph.js';
 import React, { useState, useEffect, useRef } from 'react';
@@ -11,6 +12,7 @@ import Start from './Start';
 import { folder, github, rank, ask, language } from './workspace';
 
 const paths = {
+  Changes:'M5 4v16M19 4v16M2 7l3-3 3 3M16 17l3 3 3-3M9 12h6',
   Impact:'M4 4h6v6H4zM14 14h6v6h-6zM7 10v7h7M14 7h6M17 4v6',
   Overview: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   Files: 'M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z',
@@ -77,6 +79,7 @@ function Modal({ title, close, children }) {
 
 export default function App() {
   const [save, setSave] = useState(false);
+  const [generation,advance]=useState(0);
   const [repo, setRepo] = useState({files:[]});
   const [page, go] = useState('Overview');
   const [modal, show] = useState('');
@@ -116,6 +119,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', shortcut);
   }, [modal]);
   function change(next) {
+    advance(n=>n+1);
     setRepo(next);
     window.scrollTo(0,0);
     setSave(false);
@@ -221,7 +225,7 @@ export default function App() {
         </strong>
 
         {files.length>0 && <nav>
-          {['Overview', 'Files', 'Impact', 'History'].map(name => (
+          {['Overview', 'Files', 'Impact', 'Changes', 'History'].map(name => (
             <button
               key={name}
               className={page === name ? 'active' : ''}
@@ -291,6 +295,7 @@ export default function App() {
             <button disabled={!!busy} onClick={()=>{show('Add repository');load(github(repo.url,repo.ref,repo.scope))}}>Refresh index</button>
           </div>}
           </section>
+          <div hidden={page!=='Changes'}><Changes key={generation} repo={repo} view={view}/></div>
           {page==='Impact' && <Impact files={files} view={view}/>}
           {(repo.skipped > 0 || repo.truncated) && (
             <p>
@@ -459,6 +464,7 @@ export default function App() {
                     onChange={e => setFilter(e.target.value)}
                   />
                 )}
+                {page==='Files' && <Find files={visible} view={view}/>}
                 {(page === 'Files' ? visible : files.slice(0, 5)).map(file => (
                   <button
                     className="row"
