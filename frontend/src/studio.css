@@ -71,3 +71,84 @@
 .flow button{font-size:13px;padding:10px;transition:background .3s ease}
 @media(prefers-reduced-motion:no-preference){.flow+.lesson{animation:arrive .35s ease-out}@keyframes arrive{from{opacity:.35;transform:translateY(5px)}}}
 @media(max-width:740px){.categories button{padding:6px 2px;font-size:13px}.metrics,.studio .tool-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.studio .tool-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}.pair{grid-template-columns:minmax(0,1fr)}.rate{font-size:12px}.studio .review-tools>*{max-width:100%;min-width:0}.studio-actions{flex-wrap:wrap}.studio .review-tools button{white-space:normal}}
+.metrics b{width:auto;height:auto;background:none;border-radius:0;line-height:1.2}
+.selected-module{font:13px/1.5 var(--mono);margin:5px 0 12px;overflow-wrap:anywhere}
+.module-filter{display:block;margin-bottom:6px}
+.studio .lesson label input[type=checkbox]{flex:0 0 19px;width:19px;height:19px;margin:0;accent-color:var(--acid)}
+.studio .lesson label{flex-wrap:nowrap;line-height:1.5;overflow-wrap:anywhere}
+.studio .lesson>label,.palette .row,.gitaccess summary{min-height:44px}
+.studio .lesson>label{max-width:100%}
+.studio .lesson p{max-width:100%}
+@media(max-width:900px){
+  .studio input:not([type=checkbox]),.studio select,.studio textarea,.palette input,.gitaccess input{font-size:16px;min-height:46px}
+  .studio .row{white-space:normal;word-break:normal;overflow-wrap:anywhere}
+  .studio .lesson label,.studio .review-tools label{font-size:14px;max-width:100%;align-items:center}
+  .studio .lesson input[type=file]{font-size:14px}
+  .studio .tool-tabs button,.categories button{min-height:46px}
+  .studio .review-tools button{max-width:100%;line-height:1.35}
+  .studio .review-tools{gap:8px}
+  .studio .review-tools input[type=range]{width:120px;flex:0 1 120px;padding:0}
+  .studio input[type=file]::file-selector-button{min-height:40px}
+  .palette input{z-index:2;margin-bottom:6px}
+  .palette .row{min-height:48px}
+  .studio .rate input{padding:10px 6px}
+  .studio .lesson code{max-width:100%;overflow-wrap:anywhere}
+  .studio .lesson .link{white-space:normal}
+  .studio .pair pre,.studio pre{white-space:pre-wrap;max-height:52dvh;font-size:13px;line-height:1.65}
+  .studio .panel .review-tools label{flex-wrap:wrap}
+  .studio .lesson .review-tools{width:100%}
+  .studio details summary{line-height:1.5}
+  .studio button,.studio summary,.studio-actions button,.palette button{touch-action:manipulation}
+  .help-follow button,.help-modes button,.help-options button,#help-panel .help-action{min-height:44px}
+  .start .bounds a{white-space:normal;max-width:100%}
+}
+@media(max-width:680px){
+  .outside-studio button:first-child,.studio-actions button>span{display:none}
+  .studio-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0 0 14px}
+  .studio-actions.in-studio{grid-template-columns:1fr 1fr}
+  .in-studio strong{display:none}
+  .studio-actions button,.studio-actions button:last-child{margin:0;width:100%;border:1px solid var(--line);font-size:13px;min-height:44px;background:var(--surface)}
+  .outside-studio button:nth-child(2){color:var(--acid);border-color:var(--acid)}
+  .studio .categories{gap:2px;padding:4px}
+  .studio .categories button{font-size:13px}
+  .studio .tool-tabs{gap:4px;padding-bottom:10px}
+  .studio .tool-tabs button{font-size:13px;padding:6px 2px}
+  .studio .panel{padding-top:16px}
+  .studio .panel h2{font-size:21px;line-height:1.28;letter-spacing:-.4px}
+  .studio .panel>form>button.primary,.studio .panel>button.primary,.studio .lesson>button.primary{width:100%}
+  .studio .rate{grid-template-columns:1fr 1fr;font-size:14px;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+  .studio .rate{display:flex;flex-wrap:wrap}
+  .studio .rate label{width:calc(50% - 4px)}
+  .studio .rate label{font-size:13px}
+  .studio .rate input{margin:6px 0 0}
+  .studio .metrics>div{padding:12px}
+  .studio .orbit{min-height:210px}
+  .studio .flow{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .studio .flow button{padding:9px;min-height:46px}
+  .studio .lesson,.studio .lesson>*{min-width:0}
+  .studio .row span{white-space:normal;max-width:42%}
+  .studio .panel .review-tools button{flex:1 1 auto}
+  .studio .panel .review-tools .link{justify-content:flex-start}
+  .studio input[type=file]{padding:5px 6px}
+  .studio .lesson input[type=file]{display:block}
+  .studio .lesson>label:has(input[type=file]){display:block;width:100%}
+  dialog:has(.palette){width:calc(100% - 16px);margin:calc(env(safe-area-inset-top) + 8px) auto auto;max-height:90dvh}
+  .palette{max-height:calc(85dvh - 90px);overscroll-behavior:contain}
+  .studio .panel input,.studio textarea,.studio select,.palette input{scroll-margin-block:20px}
+  .studio .network{padding:12px}
+  .studio .network button{width:100%}
+  body aside nav button{font-size:clamp(10px,2.85vw,12px)}
+}
+@media(max-width:360px){
+  .studio .categories button,.studio .tool-tabs button{font-size:12px}
+  .studio .categories button{padding-inline:1px}
+  .studio .review-tools button{width:100%}
+  .studio .review-tools{gap:6px}
+  .studio .panel input[type=checkbox]{width:19px}
+}
+@media(max-height:500px) and (orientation:landscape){
+  .studio .tool-tabs{display:flex;flex-wrap:wrap}
+  .studio .tool-tabs button{flex:auto}
+  .studio textarea{min-height:88px}
+  .palette{max-height:calc(85dvh - 90px)}
+}

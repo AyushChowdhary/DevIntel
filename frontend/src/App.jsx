@@ -408,13 +408,13 @@ export default function App() {
           </div>}
           </section>
           {busy && !modal && <p role="status">{busy}</p>}
-          <div className="studio-actions">
+          <div className={'studio-actions '+(page==='Studio'?'in-studio':'outside-studio')}>
             {page==='Studio' ? <strong>Project studio</strong> : <>
               <button disabled={!!busy} onClick={()=>{setTool('Map');go('Studio')}}><Icon name="Studio"/>Explore studio</button>
               <button disabled={!!busy} onClick={()=>{setTool('Autopilot');go('Studio')}}>Autopilot</button>
               <button disabled={!!busy} onClick={()=>{setTool('Learn');go('Studio')}}>Learning path</button>
             </>}
-            <button disabled={!!busy} title="Ctrl / ⌘ Shift K" onClick={()=>show('Commands')}>Commands ⌘</button>
+            <button disabled={!!busy} title="Ctrl / ⌘ Shift K" onClick={()=>show('Commands')}>Commands<span aria-hidden="true">⌘</span></button>
             <button disabled={!!busy} onClick={shelf}>Workspaces · {labels.length}</button>
           </div>
           {page==='Studio' && <ToolBoundary back={()=>go('Overview')}><React.Suspense fallback={<p>Preparing studio…</p>}>

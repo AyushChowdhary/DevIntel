@@ -38,6 +38,10 @@ export function Universe({nodes,node,choose,view,setTool}){
       {[...projected].map(([p,pos])=><circle key={p.n.file.path} {...pos} fill={p.n===node?'var(--acid)':p.n.callers.length?'#64b5ea':'var(--muted)'} onPointerDown={e=>e.stopPropagation()} onClick={()=>choose(p.n.file.path)}><title>{p.n.file.path}</title></circle>)}
       <text x="320" y="222" textAnchor="middle">{node.file.path.split('/').pop().slice(0,34)}</text>
     </svg>
+    <details className="nearby"><summary>Connected files · {node.imports.length+node.callers.length}</summary>
+      {[...node.imports,...node.callers].map((h,i)=><button className="row" key={i} onClick={()=>choose(h.file.path)}>{i<node.imports.length?'Imports':'Used by'} · {h.file.path}</button>)}
+      {!node.imports.length&&!node.callers.length&&<p>No local imports resolved. Select another focus file.</p>}
+    </details>
     <div className="review-tools"><button className="outline" onClick={()=>toggle(!spin)}>{spin?'Pause':'Rotate'}</button>
       <label>Zoom<input type="range" min=".5" max="2" step=".05" value={zoom} onChange={e=>scale(+e.target.value)}/></label>
       <button className="outline" onClick={()=>view({file:node.file})}>Read source</button>

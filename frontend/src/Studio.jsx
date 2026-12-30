@@ -104,15 +104,23 @@ function Recheck({repo,labels,view}){
 }
 
 export default function Studio({token,history,provider,model,configure,repo,view,stage,labels,progress,update,save,busy,tool,setTool}){
+  React.useEffect(()=>{
+    if(window.matchMedia('(max-width:680px)').matches){
+      const frame=requestAnimationFrame(()=>document.querySelector('.studio-actions')?.scrollIntoView({block:'start'}))
+      return ()=>cancelAnimationFrame(frame)
+    }
+  },[tool])
   const {files}=repo
   const graph=useMemo(()=>dependencyGraph(files),[files])
   const nodes=useMemo(()=>[...graph.values()].sort((a,b)=>b.callers.length-a.callers.length),[graph])
   const {goal,done,notes}=progress
   const path=progress.focus||nodes[0].file.path
   const node=graph.get(path)
+  const [term,filterPath]=useState('')
+  const options=term ? nodes.filter(n=>n.file.path.toLowerCase().includes(term.toLowerCase())) : nodes
   const [trace,setTrace]=useState(''),[round,next]=useState(0),[response,write]=useState(''),[show,reveal]=useState(false)
   const [resolved,setResolved]=useState(null)
-  const choose=focus=>{update({focus});next(0);write('');reveal(false)}
+  const choose=focus=>{filterPath('');update({focus});next(0);write('');reveal(false)}
   const risk=useMemo(()=>assess(graph,path),[graph,path])
   const steps=useMemo(()=>learning(graph,goal),[graph,goal])
   const readings=()=>steps.map(s=>excerpt(s.file))
@@ -131,8 +139,12 @@ export default function Studio({token,history,provider,model,configure,repo,view
     <div className="panel">
       {['Map','Risk','Interview','Rehearsal','Universe','Replay','Explain','Podcast','Challenge','Memory'].includes(tool) && <>
         <label className="studio-title" htmlFor="module">Focus file</label>
-        <select id="module" value={path} onChange={e=>choose(e.target.value)}>
-          {nodes.map(n=><option key={n.file.path}>{n.file.path}</option>)}
+        <p className="selected-module">{path}</p>
+        {nodes.length>12 && <input className="module-filter" type="search" aria-label="Filter focus files" placeholder="Filter files by path" value={term} onChange={e=>filterPath(e.target.value)}/>}
+        {term&&<small role="status">{options.length} matches</small>}
+        <select id="module" disabled={!options.length} value={term?'':path} onChange={e=>choose(e.target.value)}>
+          {term&&<option disabled value="">{options.length?'Choose a match':'No matches'}</option>}
+          {options.map(n=><option key={n.file.path}>{n.file.path}</option>)}
         </select>
       </>}
       {['Autopilot','Rehearsal'].includes(tool)&&<Planner key={tool} {...props}/>}
