@@ -1,4 +1,4 @@
-import {SizeChoice} from './Controls.jsx'
+import {SizeChoice,GitAccess} from './Controls.jsx'
 import React from 'react'
 import Terrain from './Terrain'
 import {Daybreak} from './Appearance'
@@ -11,16 +11,16 @@ export default function Start({sizeProps,shelf,count,busy,error,loadURL,chooseFo
       <Daybreak/>
       <div className="eyebrow">GITHUB CODE SEARCH / CODE REVIEW</div>
       <h1>DevIntel</h1>
-      <p>Search GitHub repositories or local folders, trace imports and compare commits. Ask AI questions with source references.</p>
+      <p>Explore a codebase, rehearse changes and verify AI answers against source. Start with GitHub or local files.</p>
     </div>
     <form className="composer" onSubmit={event=>{
       event.preventDefault()
-      const {url,ref,scope}=event.currentTarget.elements
-      loadURL(url.value,ref.value,scope.value)
+      const {url,ref,scope,access}=event.currentTarget.elements
+      loadURL(url.value,ref.value,scope.value,access.value.trim());access.value=''
     }}>
-      <label htmlFor="start-url">Public GitHub repository</label>
+      <label htmlFor="start-url">GitHub repository</label>
       <div className="import-line">
-        <input id="start-url" ref={input} name="url" type="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="go" required autoComplete="off"
+        <input id="start-url" ref={input} defaultValue={/^#repo=[\w-]+\/[\w.-]+$/.test(location.hash)?'https://github.com/'+location.hash.slice(6):''} name="url" type="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="go" required autoComplete="off"
           placeholder="https://github.com/owner/repository" disabled={!!busy}/>
         <button className="primary" disabled={!!busy}>Index repository <span aria-hidden>→</span></button>
       </div>
@@ -31,6 +31,7 @@ export default function Start({sizeProps,shelf,count,busy,error,loadURL,chooseFo
           <input name="scope" autoCapitalize="none" autoCorrect="off" aria-label="Subfolder" placeholder="Subfolder (optional)" maxLength={300}/>
         </div>
       </details>
+      <GitAccess/>
       <SizeChoice {...sizeProps}/>
       {error && <p role="alert">{error}</p>}
       {busy && <p role="status">{busy}</p>}
@@ -44,6 +45,6 @@ export default function Start({sizeProps,shelf,count,busy,error,loadURL,chooseFo
       <p>Local search stays in this tab. AI is optional.</p>
     </div>
     <button className="link resume" disabled={!!busy} onClick={shelf}>Saved workspaces · {count} ↗</button>
-    <p className="bounds">{!sizeProps.large && 'Up to 400 supported files, 128 KiB (131,072 bytes) each, 16 MiB total.'} GitHub file and folder links also work. <a className="link" href="/guide.html" target="_blank" rel="noreferrer">Code review guide ↗</a></p>
+    <p className="bounds">{!sizeProps.large && 'Up to 400 supported files, 128 KiB (131,072 bytes) each, 16 MiB total.'} GitHub file and folder links also work. <a className="link" href="/guide.html" target="_blank" rel="noreferrer">Guide & VS Code extension ↗</a></p>
   </section>
 }

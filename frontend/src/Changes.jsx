@@ -23,7 +23,7 @@ export function Find({files,view}) {
 }
 
 const label = r=>r.sha?.slice(0,10) || r.name
-export default function Changes({repo,view}) {
+export default function Changes({repo,view,token}) {
   const [ref,set]=useState(''), [base,update]=useState(null), [busy,wait]=useState(false)
   const [error,warn]=useState(''), [checked,mark]=useState(new Set()), [pending,filter]=useState(false)
   const rows=useMemo(()=>base?compare(base.files,repo.files):[],[repo,base])
@@ -46,11 +46,11 @@ export default function Changes({repo,view}) {
   return <section className="panel changes">
     <h2>Review changes</h2>
     <p>Compare an earlier snapshot with your current index. Start with the files that affect the most callers. A new comparison resets the checklist.</p>
-    {repo.sha ? <form className="review-tools" onSubmit={e=>{e.preventDefault();if(ref.trim()&&!busy)load(github(repo.url,ref,repo.scope,{large:repo.large}))}}>
+    {repo.sha ? <form className="review-tools" onSubmit={e=>{e.preventDefault();if(ref.trim()&&!busy)load(github(repo.url,ref,repo.scope,{large:repo.large,token}))}}>
       <input aria-label="Base revision" placeholder="Earlier commit, tag or branch" value={ref} onChange={e=>set(e.target.value)}/>
       <button className="primary" disabled={busy||!ref.trim()}>Compare</button>
     </form> : <label>Choose an earlier local folder<input aria-label="Earlier local folder" type="file" webkitdirectory="" multiple disabled={busy}
-      onChange={e=>{if(e.target.files.length)load(folder([...e.target.files],{large:repo.large}));e.target.value=''}}/></label>}
+      onChange={e=>{if(e.target.files.length)load(folder([...e.target.files],{large:repo.large,token}));e.target.value=''}}/></label>}
     {busy && <p role="status">Reading earlier snapshot…</p>}
     {error && <p role="alert">{error}</p>}
     {base && <>

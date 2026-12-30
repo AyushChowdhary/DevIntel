@@ -97,6 +97,12 @@ class Excerpt(BaseModel):
     content: str = Field(min_length=1, max_length=1500)
 
 
+class ReviewRoom(Form):
+    action: str = Field(pattern="^(create|read|post|close)$")
+    invite: str = Field(default="", max_length=64)
+    note: str = Field(default="", max_length=800)
+
+
 class Assistant(Form):
     provider: str = Field(pattern="^(Gemini|OpenAI|Claude)$")
     model: str = Field(default="", max_length=100, pattern=r"^[a-zA-Z0-9_.-]*$")
@@ -342,6 +348,25 @@ def create_app(path=None, transport=None, static=None):
         return await run(
             owner, api_key, "Debug", data.error + "\n" + data.code, data.save
         )
+
+    @app.post("/api/rooms")
+    async def review_room(data: ReviewRoom, owner=Depends(admission)):
+        from secrets import token_urlsafe
+        invite = token_urlsafe(32) if data.action == "create" else data.invite
+        if len(invite) != 43 or (data.action == "post" and not data.note):
+            raise HTTPException(400, "Check your invite or note.")
+        room = await asyncio.to_thread(app.state.rt.db.room,
+                                      sha256(invite.encode()).hexdigest(),
+                                      owner, data.action, data.note)
+        if room is None:
+            if data.action == "create":
+                raise HTTPException(429, "Room limit reached. Close an existing room or retry later.")
+            raise HTTPException(404, "Room unavailable, expired or permission denied.")
+        if room.get("full"):
+            raise HTTPException(409, "Room full. Start another review room.")
+        if data.action == "create":
+            room["invite"] = invite
+        return JSONResponse(room, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/assistant")
     async def assistant(data: Assistant, owner=Depends(admission), api_key=Depends(key)):

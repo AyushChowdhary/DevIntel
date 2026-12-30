@@ -338,3 +338,62 @@ test('founder profile answers direct questions and scoped follow-ups',()=>{
   assert.equal(quickHelp('How do I import a repo?',null,{},'founder').topic,'import')
   assert.equal(quickHelp('What does DevIntel do?').topic,'overview')
 })
+
+import {plan,health,traceFrom,architecture,verify,monthly,toolsList} from './src/intelligence.js'
+const modules=[
+  {path:'store.js',text:'export const store = "sqlite"'},
+  {path:'service.js',text:"import {store} from './store.js'\n// TODO check migration"},
+  {path:'test_service.js',text:"import './service.js'"},
+  {path:'app.js',text:"import './service.js'"}
+]
+test('autopilot plans, traces transitive consumers and finds tests',()=>{
+  const g=dependencyGraph(modules)
+  const p=plan(g,'Migrate SQLite to PostgreSQL')
+  assert.equal(p.hits[0].file.path,'store.js')
+  assert.equal(p.callers.length,2)
+  assert.equal(p.tests[0].file.path,'test_service.js')
+  assert.match(p.steps.join(' '),/restore/)
+  assert.equal(plan(g,'zxzxyy').hits.length,0)
+  assert.equal(plan(g,'zxzxyy','store.js').hits.length,1)
+  assert.deepEqual(traceFrom(g,'app.js').map(x=>x.file.path),['app.js','service.js','store.js'])
+})
+test('health estimates, cycles, timeline and monthly rates',()=>{
+  const g=dependencyGraph(modules), h=health(g)
+  assert.equal(h.tests,1);assert.equal(h.minutes,15)
+  assert.equal(architecture(modules).size,3)
+  const cycle=dependencyGraph([{path:'a.js',text:"import './b'"},{path:'b.js',text:"import './a'"}])
+  assert.equal(traceFrom(cycle,'a.js').length,2)
+  assert.equal(health(cycle).minutes,60)
+  assert.equal(monthly([[730,.1],[10,.2]]),75)
+})
+test('answer verification checks only supplied evidence',()=>{
+  const hits=[{file:modules[0],snippet:modules[0].text}]
+  assert.deepEqual(verify('`store` [1]\n`other` [1]\nText [5]\nUncited',hits).map(x=>x.status),
+    ['Citation located','Name absent from excerpt','Invalid citation','No citation'])
+})
+test('private import keeps token out of workspace and uses only the GitHub API',async t=>{
+  const token='test-private-github-credential'
+  const mock=t.mock.method(globalThis,'fetch',async (url,opts)=>{
+    assert.equal(new URL(url).origin,'https://api.github.com')
+    assert.equal(opts.redirect,'error')
+    assert.equal(opts.headers.Authorization,'Bearer '+token)
+    if(url.includes('/commits/'))return Response.json({sha:'abc'})
+    if(url.includes('/trees/'))return Response.json({tree:[{path:'a.js',sha:'a'.repeat(40),size:3,type:'blob'}]})
+    return new Response('abc')
+  })
+  const repo=await github('https://github.com/person/repo','','',{token})
+  assert.equal(repo.files.length,1);assert.ok(!JSON.stringify(repo).includes(token))
+  assert.equal(mock.mock.calls.length,3)
+  await assert.rejects(github('https://github.com.other.net/person/repo','','',{token}))
+  assert.equal(mock.mock.calls.length,3)
+})
+
+test('help routes new features to commands and avoids guessing about unrelated input',()=>{
+  for(const [question,name] of [['private GitHub access','Add repository'],['How do I use Autopilot?','Autopilot'],['Can I join a room?','Memory'],['How do I calculate cloud costs?','Deploy'],['Show me the 3D universe','Universe'],['How do I listen to a podcast?','Podcast']]){
+    assert.equal(quickHelp(question).action,name)
+  }
+  assert.equal(new Set(toolsList).size,toolsList.length)
+})
+test('ignore code array indexing when checking numeric citations',()=>{
+  assert.equal(verify('Use `items[0]` or items[1]',[])[0].status,'No citation')
+})

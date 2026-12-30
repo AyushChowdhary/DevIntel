@@ -35,7 +35,7 @@ export function Shelf({labels,resume,remove,save,hasProject,notice}){
   const [confirm,set]=useState('')
   return <section className="shelf">
     <h3>Workspaces on this device</h3>
-    <p>Saving stores a copy of source files, up to 25 searches and answers including matched files from connected projects, reading progress and handoff notes in this browser. No account sync. Clear saved copies on shared devices. Model settings and keys are excluded.</p>
+    <p>Saving stores a copy of source files, up to 25 searches and answers including matched files from connected projects, plans, decisions, challenge progress, reading progress and handoff notes in this browser. No account sync. Clear saved copies on shared devices. Model settings and keys are excluded.</p>
     {hasProject && <button className="primary" onClick={save}>Save a snapshot</button>}
     {notice && <p role="status">{notice}</p>}
     {!labels.length && <p>No saved projects yet.</p>}
@@ -48,4 +48,30 @@ export function Shelf({labels,resume,remove,save,hasProject,notice}){
         <button onClick={()=>set(item.id)}>Delete</button></>}
     </div>)}
   </section>
+}
+
+export function GitAccess(){
+  return <details className="gitaccess"><summary>Private GitHub access</summary>
+    <p>Use a short-lived fine-grained token limited to this repository with Contents read access. Add Pull requests read access only for PR review. The browser sends the token directly to GitHub and keeps it in memory for this open project. Reload or switch projects to clear it. Never paste it into chat.</p>
+    <input name="access" type="password" autoComplete="off" aria-label="GitHub read token" placeholder="Fine-grained token" pattern="github_pat_[A-Za-z0-9_]+" maxLength={256}/>
+  </details>
+}
+
+export function Palette({items,select}){
+  const [q,set]=useState('')
+  const [active,move]=useState(0)
+  const filtered=items.filter(s=>s.toLowerCase().includes(q.toLowerCase()))
+  return <div className="palette">
+    <input autoFocus placeholder="Find a tool or page" aria-label="Find command" value={q} onChange={e=>{set(e.target.value);move(0)}} onKeyDown={e=>{
+      if(!filtered.length)return
+      if(e.key==='Enter'){e.preventDefault();select(filtered[active])}
+      if(['ArrowDown','ArrowUp'].includes(e.key)){
+        e.preventDefault()
+        const next=(active+(e.key==='ArrowDown'?1:-1)+filtered.length)%filtered.length
+        move(next);e.target.parentElement.querySelectorAll('button')[next]?.scrollIntoView({block:'nearest'})
+      }
+    }}/>
+    {!filtered.length&&<p>No matching tool.</p>}
+    {filtered.map((name,i)=><button key={name} className="row" aria-current={active===i} onClick={()=>select(name)}>{name} ↗</button>)}
+  </div>
 }

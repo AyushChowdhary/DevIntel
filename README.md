@@ -2,9 +2,25 @@
 
 [Open DevIntel](https://devintel1.onrender.com/) · [Code review guide](https://devintel1.onrender.com/guide.html)
 
-Use the start screen or **Add repository** to read a public GitHub URL or a local folder. Press Cmd/Ctrl + K to focus search. Try a symbol name or an architecture question. Open matches to inspect source lines. Ask, Debug and Review set the task for your selected model. Export session notes as Markdown from History before changing repositories or reloading.
+Use the start screen or **Add repository** to read a GitHub URL or a local folder. Press Cmd/Ctrl + K to focus search. Try a symbol name or an architecture question. Open matches to inspect source lines. Ask, Debug and Review set the task for your selected model. Export session notes as Markdown from History before changing repositories or reloading.
 
 ## Studio
+
+Press Ctrl or Cmd + Shift + K for Commands, or select a group in Studio.
+
+| Group | How to use it |
+| --- | --- |
+| Plan | Enter a change in Autopilot, inspect matches and rehearse edits per file. Check the suggested tests and export a rollback checklist. Memory records file decisions. Save a snapshot manually to preserve progress. |
+| Explore | Rotate Universe, follow one static import path in Replay, and compare architecture in Timeline against a saved revision or one of ten recent commits. Literal HTTP path matches are hints. No application code is executed. |
+| Review | Health estimates triage effort and can check a GitHub revision every five minutes while open. Pull requests scans the first 100 changed files by PR number. Deploy uses user-provided rates. Verify checks citation references and inline names. Debate compares two independent model responses on identical inputs. |
+| Learn | Try a reading path, explanation level, challenge, interview, podcast or voice question. Dictation depends on browser support and may use an external speech service. Playback needs an installed local English voice. Text alternatives are available. |
+
+For a private GitHub import, use a repository-specific fine-grained token with Contents read access. PR review needs Pull requests read permission as well. The browser reads GitHub blobs directly. Reconnect after restoring a snapshot. Index only repositories you are allowed to analyze and review any source before sending it to a model.
+
+Plan → Memory offers offline JSON note exchange and optional server-backed rooms. Anyone holding the invite can read and post up to 100 notes in the room. Each room expires after one hour and can be closed earlier by its creator. Notes are stored in SQLite and may disappear after deployment. Expired rooms are removed during cleanup or new room creation. Never include credentials or confidential material.
+
+[Download the VS Code companion](https://devintel1.onrender.com/devintel.vsix) or build it with `python3 vscode/build.py`. Install from VSIX and run DevIntel: Open GitHub Project or DevIntel: Find Selected Symbol Locally.
+
 
 After indexing, follow imports in **Map**, pick a role in **Learn**, locate stack frames in **Debug**, generate Markdown in **Docs** or practice explaining a file in **Interview**. **Risk** prioritizes review using callers and test signals. Its estimate cannot predict failures with certainty.
 
@@ -37,7 +53,7 @@ Use Node 22.14 or newer in the Node 22 series.
 ```sh
 cd frontend
 npm ci
-node --test workspace.test.js
+node --test workspace.test.js studio.test.js
 npm run build
 npm run dev
 ```
@@ -72,7 +88,7 @@ python -m pip install -r requirements-full.txt
 DEVINTEL_UI=../frontend/dist sh start.sh
 ```
 
-The full-stack UI keeps file search local and sends only the selected snippets, question and key through the same-origin answer API when generation is requested. Help AI remains a direct browser request. The server indexes public repositories only when a client calls the semantic ingest API. A tab-scoped random session ID survives reload in sessionStorage. Treat it as a bearer credential. It is not a user account. Use the checkbox above the answer to opt into storing future questions and answers for the current project. **History → Load saved answers** retrieves saved items for that tab across projects. Delete saved history before closing the tab to remove saved answers and the session's server index association.
+The full-stack UI keeps file search local and sends only the selected snippets, question and key through the same-origin answer API when generation is requested. Hosted Help AI uses /api/assistant. Ollama stays on loopback. The server indexes public repositories only when a client calls the semantic ingest API. A tab-scoped random session ID survives reload in sessionStorage. Treat it as a bearer credential. It is not a user account. Use the checkbox above the answer to opt into storing future questions and answers for the current project. **History → Load saved answers** retrieves saved items for that tab across projects. Delete saved history before closing the tab to remove saved answers and the session's server index association.
 
 ## API and storage
 
@@ -82,6 +98,7 @@ See http://127.0.0.1:8000/docs. Use a fresh UUIDv4 in X-DevIntel-Session-ID for 
 | --- | --- |
 | GET /api/health | Checks the database and reports current worker activity and pending writes |
 | POST /api/ingest | Send repo_url. Resolves public GitHub HEAD and builds or restores a commit-specific index |
+| POST /api/rooms | Create, read, post to or close a short-lived shared review room |
 | POST /api/assistant | Answer product questions from guide, screen context and conversation without saving to history |
 | POST /api/search | Send q. Returns ranked excerpts and line ranges without Gemini |
 | POST /api/query | Send q and optional save. Retrieves from the current index and calls Gemini |

@@ -6,3 +6,6 @@
 !src/**
 !vite.config.js
 !workspace.test.js
+!studio.test.js
+!public/
+!public/**

@@ -71,6 +71,21 @@ class API(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(invalid.status_code, 400)
         self.assertEqual(self.calls, 1)
 
+    async def test_shared_review_rooms(self):
+        other = {"X-DevIntel-Session-ID": str(uuid4())}
+        async def room(action, code="", headers=None, note=""):
+            return await self.client.post("/api/rooms", headers=headers,
+                                          json=dict(action=action, invite=code, note=note))
+        code = (await room("create")).json()["invite"]
+        self.assertEqual((await room("read", "x"*43)).status_code, 404)
+        self.assertEqual((await room("post", code, other, "review this")).status_code, 200)
+        self.assertEqual((await room("read", code)).json()["notes"], ["review this"])
+        self.assertEqual((await room("post", code, other, "")).status_code, 400)
+        self.assertEqual((await room("close", code, other)).status_code, 404)
+        self.assertEqual((await room("close", code)).status_code, 200)
+        self.assertEqual((await room("read", code)).status_code, 404)
+        self.assertEqual(self.calls, 0)
+
     async def test_private_by_default(self):
         r = await self.post()
         self.assertEqual(r.status_code, 200)

@@ -2,9 +2,10 @@ FROM node:22-alpine AS ui
 WORKDIR /ui
 COPY frontend/package*.json ./
 RUN npm ci --no-audit
-COPY frontend/index.html frontend/vite.config.js frontend/workspace.test.js ./
+COPY frontend/index.html frontend/vite.config.js frontend/workspace.test.js frontend/studio.test.js ./
 COPY frontend/src ./src
-RUN node --test workspace.test.js && VITE_DEVINTEL_API=true npm run build
+COPY frontend/public ./public
+RUN node --test workspace.test.js studio.test.js && VITE_DEVINTEL_API=true npm run build
 
 FROM python:3.13-slim
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 DEVINTEL_UI=/ui DEVINTEL_DB=/data/devintel.sqlite3 HOST=0.0.0.0

@@ -113,29 +113,35 @@ export async function github(url, ref = '', scope = '', options={}) {
   if (!['https://github.com','https://www.github.com'].includes(link.origin) || link.username || link.password ||
       !/^[\w-]+$/.test(owner) || !repo || !/^[\w.-]+$/.test(repo) || /^\.+$/.test(repo) ||
       (route!==undefined && (!['blob','tree'].includes(route) || !revision || (route==='blob'&&!parts.length))))
-    throw Error('Use a public GitHub repository, tree or file URL.')
+    throw Error('Use a GitHub repository, tree or file URL.')
   const name = owner+'/'+repo
   url = 'https://github.com/'+name
   const api = 'https://api.github.com/repos/'+name
+  const token=options.token
+  const readGit=(url,init)=>{
+    if(!url.startsWith(api+'/'))throw Error('Unexpected GitHub resource.')
+    return fetch(url,{...init,credentials:'omit',redirect:'error',cache:'no-store',
+      headers:{...init.headers,...(token?{Authorization:'Bearer '+token}:{})}})
+  }
   ref = ref.trim() || revision || 'HEAD'
   scope = (scope.trim() || parts.join('/')).replace(/^\/+|\/+$/g,'')
   if (['.', '..'].includes(ref)) throw Error('Invalid revision')
-  const head = await fetch(api + '/commits/' + encodeURIComponent(ref), {
+  const head = await readGit(api + '/commits/' + encodeURIComponent(ref), {
     signal: timed(20000), cache:'no-store',
   });
   if (!head.ok)
     throw Error(
-      'Check the public URL or GitHub rate limit. You can also open a folder.'
+      'Check GitHub URL, access and rate limit. You can also open a folder.'
     );
   const { sha } = await head.json();
-  const res = await fetch(api + '/git/trees/' + sha + '?recursive=1', {
+  const res = await readGit(api + '/git/trees/' + sha + '?recursive=1', {
     signal: timed(20000),
   });
   if (!res.ok)
     throw Error(
       res.status === 403 || res.status === 429
         ? 'GitHub rate limit reached. Try a local folder.'
-        : 'Check the URL and make sure the repository is public.'
+        : 'Check the URL and your repository access.'
     );
   let { tree, truncated } = await res.json();
   // A complete scoped listing can still be fetched when a large root tree is truncated.
@@ -144,7 +150,7 @@ export async function github(url, ref = '', scope = '', options={}) {
     if (folders.length>12) throw Error('Deep path in a large project. Open the folder locally.')
     let current = sha
     for (const [i,part] of folders.entries()) {
-      const level = await fetch(api+'/git/trees/'+current,{signal:timed(15000)})
+      const level = await readGit(api+'/git/trees/'+current,{signal:timed(15000)})
       if (!level.ok) throw Error('Cannot load this GitHub path. Check the path or GitHub rate limit.')
       const entry = (await level.json()).tree.find(e=>e.path===part)
       if (!entry || (entry.type!=='tree' && i!==folders.length-1)) throw Error('GitHub path not found.')
@@ -154,7 +160,7 @@ export async function github(url, ref = '', scope = '', options={}) {
         tree = [{...entry,path:scope}]
         truncated = false
       } else if (entry.type==='tree') {
-        const subtree = await fetch(api+'/git/trees/'+current+'?recursive=1',{signal:timed(20000)})
+        const subtree = await readGit(api+'/git/trees/'+current+'?recursive=1',{signal:timed(20000)})
         if (!subtree.ok) throw Error('Cannot read this folder. Check the GitHub rate limit.')
         const nested = await subtree.json()
         tree = nested.tree.map(e=>({...e,path:scope+'/'+e.path}))
@@ -167,6 +173,12 @@ export async function github(url, ref = '', scope = '', options={}) {
     name,
     tree.filter(f => (!scope || f.path===scope || f.path.startsWith(scope+'/')) && f.type === 'blob' && f.mode !== '120000'),
     async f => {
+      if(token){
+        if(!/^[a-f0-9]{40}$/i.test(f.sha))throw Error('Invalid GitHub blob.')
+        const response=await readGit(api+'/git/blobs/'+f.sha,{headers:{Accept:'application/vnd.github.raw+json'},signal:timed(15000)})
+        if(!response.ok)throw Error('Could not read private blob.')
+        return response.text()
+      }
       const path = f.path.split('/').map(encodeURIComponent).join('/');
       const raw = 'https://raw.githubusercontent.com/' + name + '/' + sha + '/' + path;
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -181,14 +193,14 @@ export async function github(url, ref = '', scope = '', options={}) {
       // Allow a bounded number of GitHub API retries if the raw CDN is unavailable.
       if (fallbacks>0 && /^[a-f0-9]{40}$/i.test(f.sha)) {
         fallbacks--
-        const blob = await fetch(api+'/git/blobs/'+f.sha,{
+        const blob = await readGit(api+'/git/blobs/'+f.sha,{
           headers:{Accept:'application/vnd.github.raw+json'},signal:timed(12000)
         })
         if(blob.ok) return await blob.text()
       }
       throw Error('Source unavailable');
     },
-    { url, truncated, sha, ref, scope }, options
+    { url, truncated, sha, ref, scope, restricted:!!token }, options
   );
 }
 

@@ -9,6 +9,9 @@ from pathlib import Path
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS review_rooms(
+ id TEXT PRIMARY KEY, owner TEXT, expires INTEGER, notes TEXT
+);
 CREATE TABLE IF NOT EXISTS snapshots(
  id TEXT PRIMARY KEY, created INTEGER, docs TEXT, vectors BLOB
 );
@@ -45,12 +48,45 @@ class Database:
 
     def cleanup(self, db):
         now = int(time.time())
+        db.execute("DELETE FROM review_rooms WHERE expires <= ?", (now,))
         db.execute("DELETE FROM requests WHERE created < ?", (now - 7 * DAY,))
         db.execute("DELETE FROM sessions WHERE created < ?", (now - DAY,))
         db.execute(
             "DELETE FROM snapshots WHERE id NOT IN (SELECT snapshot FROM sessions) AND created < ?",
             (now - DAY,),
         )
+
+    def room(self, identifier, owner, action, note):
+        now = int(time.time())
+        with closing(self.connect()) as db, db:
+            if action != "read":
+                db.execute("BEGIN IMMEDIATE")
+            if action == "create":
+                db.execute("DELETE FROM review_rooms WHERE expires <= ?", (now,))
+                count, owned = db.execute(
+                    "SELECT count(*),sum(owner=?) FROM review_rooms", (owner,)
+                ).fetchone()
+                if count >= 256 or (owned or 0) >= 5:
+                    return None
+                db.execute("INSERT INTO review_rooms VALUES(?,?,?,?)",
+                           (identifier, owner, now + 3600, "[]"))
+            row = db.execute("SELECT owner,expires,notes FROM review_rooms WHERE id=? AND expires>?",
+                             (identifier, now)).fetchone()
+            if not row:
+                return None
+            creator = row[0] == owner
+            if action == "close":
+                if not creator:
+                    return None
+                db.execute("DELETE FROM review_rooms WHERE id=?", (identifier,))
+                return {"closed": True}
+            notes = json.loads(row[2])
+            if action == "post":
+                if len(notes) >= 100:
+                    return {"full": True}
+                notes.append(note)
+                db.execute("UPDATE review_rooms SET notes=? WHERE id=?", (json.dumps(notes), identifier))
+            return {"creator": creator, "expires": row[1], "notes": notes}
 
     def attach(self, owner, snapshot, payload=None):
         now = time.time()

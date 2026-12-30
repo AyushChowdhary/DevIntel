@@ -20,8 +20,8 @@ export async function library(action,id,data){
       tx.oncomplete=()=>resolve(req?.result)
       tx.onabort=()=>reject(tx.error)
       if(action==='save'){
-        const {repo,history,notes,goal,done,focus,checked}=data
-        docs.put({repo,history,notes,goal,done,focus,checked},id)
+        const {repo,history,notes,goal,done,focus,checked,intent,completed,decisions,solved}=data
+        docs.put({repo,history,notes,goal,done,focus,checked,intent,completed,decisions,solved},id)
         labels.put({id,name:repo.name,sha:repo.sha,scope:repo.scope,time:Date.now(),count:repo.files.length},id)
       } else if(action==='delete'){
         docs.delete(id);labels.delete(id)

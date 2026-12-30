@@ -1,0 +1,17 @@
+{
+  "name":"devintel-workspace",
+  "publisher":"AyushChowdhary",
+  "displayName":"DevIntel Workspace",
+  "description":"Open a GitHub project in DevIntel and search identifiers across your local workspace.",
+  "version":"1.0.0",
+  "engines":{"vscode":"^1.80.0"},
+  "main":"./extension.js",
+  "categories":["Other"],
+  "contributes":{
+    "commands":[
+      {"command":"devintel.open","title":"DevIntel: Open GitHub Project"},
+      {"command":"devintel.references","title":"DevIntel: Find Selected Symbol Locally"}
+    ],
+    "menus":{"editor/context":[{"command":"devintel.references","when":"editorHasSelection","group":"navigation"}]}
+  }
+}

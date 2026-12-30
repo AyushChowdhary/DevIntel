@@ -45,3 +45,29 @@
   .studio .review-tools{gap:6px}
   .studio .review-tools button{text-align:left}
 }
+.categories,.flow,.metrics,.pair,.rate{display:grid;gap:10px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.categories{padding:5px;background:var(--surface);border:1px solid var(--line);border-radius:16px;gap:4px}
+.categories button,.flow button{min-height:44px;justify-content:center;color:var(--muted)}
+.categories button[aria-pressed=true],.flow button[aria-pressed=true],.palette button[aria-current=true]{background:var(--tint,var(--line));color:var(--acid);box-shadow:inset 0 0 0 1px var(--acid)}
+.metrics>div,.flow button,.pair>div{border:1px solid var(--line);border-radius:14px;padding:15px}
+.metrics b{font:500 26px var(--mono);display:block;margin-bottom:6px;color:var(--acid)}
+.metrics>div{font-size:13px;color:var(--muted)}
+.studio .panel,.studio details,.studio h3,.studio p,.studio .row,.studio label,.studio pre{min-width:0;overflow-wrap:anywhere}
+.studio details,.gitaccess{margin:14px 0}
+.studio summary,.gitaccess summary{cursor:pointer;padding:8px 0}
+.studio input:not([type=checkbox]),.gitaccess input,.palette input,.studio textarea,.studio select{max-width:100%;width:100%;min-width:0}
+.studio .review-tools{margin:14px 0}
+.studio pre,.roomlog{max-height:370px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.6 var(--mono);max-width:100%}
+.pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+.rate{grid-template-columns:1fr 1fr 1fr;align-items:center;margin:12px 0}
+.rate label,.gitaccess p{font-size:13px;color:var(--muted)}
+.palette{max-height:65dvh;overflow:auto}
+.palette input{position:sticky;top:0;background:var(--surface);z-index:1}
+.palette .row{width:100%;display:flex;justify-content:space-between;min-height:40px}
+.orbit{display:block;width:100%;touch-action:pan-y;cursor:grab;border-radius:18px;border:1px solid var(--line);background:radial-gradient(ellipse at center,var(--tint),transparent 70%),radial-gradient(var(--line) 1px,transparent 1px) 0 0/18px 18px}
+.orbit circle{cursor:pointer}.orbit circle:hover{stroke:var(--ink);stroke-width:3}
+.orbit text{pointer-events:none;fill:var(--ink);font:600 15px var(--mono);paint-order:stroke;stroke:var(--surface);stroke-width:4px}
+.flow{grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:6px}
+.flow button{font-size:13px;padding:10px;transition:background .3s ease}
+@media(prefers-reduced-motion:no-preference){.flow+.lesson{animation:arrive .35s ease-out}@keyframes arrive{from{opacity:.35;transform:translateY(5px)}}}
+@media(max-width:740px){.categories button{padding:6px 2px;font-size:13px}.metrics,.studio .tool-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.studio .tool-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}.pair{grid-template-columns:minmax(0,1fr)}.rate{font-size:12px}.studio .review-tools>*{max-width:100%;min-width:0}.studio-actions{flex-wrap:wrap}.studio .review-tools button{white-space:normal}}

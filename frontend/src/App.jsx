@@ -1,7 +1,18 @@
 import {library} from './library.js'
-import {ModelForm,SizeChoice,Shelf} from './Controls.jsx'
+import {toolsList} from './intelligence.js'
+import {ModelForm,SizeChoice,Shelf,GitAccess,Palette} from './Controls.jsx'
+class ToolBoundary extends React.Component {
+  state={failed:false}
+  static getDerivedStateFromError(){return {failed:true}}
+  render(){
+    if(!this.state.failed)return this.props.children
+    return <section className="panel" role="alert"><h3>Tool unavailable</h3>
+      <p>Return to Overview and save your workspace before refreshing. A recent update or connection issue may have interrupted loading.</p>
+      <button className="outline" onClick={this.props.back}>Return to Overview</button></section>
+  }
+}
 const Studio = React.lazy(()=>import('./Studio.jsx'))
-const emptyProgress=()=>({notes:'',goal:'General',done:[],focus:'',checked:[]})
+const emptyProgress=()=>({notes:'',goal:'General',done:[],focus:'',checked:[],intent:"",completed:[],decisions:[],solved:[]})
 import {serverEnabled, selectedAnswer, localAnswer} from './server';
 import Saved from './Saved';
 import Help from './Help.jsx';
@@ -91,6 +102,7 @@ export default function App() {
   const [key, setKey] = useState('');
   const [provider,setProvider]=useState('Gemini')
   const [model,setModel]=useState('')
+  const [token,accessToken]=useState('')
   const [large,setLarge]=useState(false)
   const [labels,setLabels]=useState([])
   const [notice,note]=useState('')
@@ -138,6 +150,9 @@ export default function App() {
   ),[files,filter]);
   useEffect(() => {
     function shortcut(e) {
+      if((e.metaKey||e.ctrlKey)&&e.shiftKey&&e.key.toLowerCase()==='k'&&!modal&&files.length&&!busy){
+        e.preventDefault();show('Commands');return
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === 'k' && !modal) {
         e.preventDefault();
         go('Overview');
@@ -146,7 +161,7 @@ export default function App() {
     }
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [modal]);
+  }, [modal,files,busy]);
   const update=patch=>setProgress(prev=>({...prev,...patch}))
   async function refreshLabels(){
     try {setLabels((await library('list')).sort((a,b)=>b.time-a.time))}
@@ -157,8 +172,8 @@ export default function App() {
   async function saveHere(){
     note('Saving…')
     try {
-      if (key && (progress.notes.includes(key)||history.some(h=>h.q.includes(key))||progress.checked.some(h=>h.question.includes(key))||files.some(f=>f.text.includes(key))))
-        throw Error('key')
+      if ([key,token].filter(Boolean).some(k=>JSON.stringify([progress.decisions,progress.intent,progress.notes,progress.completed]).includes(k)||history.some(h=>h.q.includes(k)||h.answer?.includes(k))||files.some(f=>f.text.includes(k))))throw Error('key')
+      if (key&&progress.checked.some(h=>h.question.includes(key)))throw Error('key')
       await library('save',crypto.randomUUID(),{repo,history,...progress})
       note('Saved on this device.');await refreshLabels()
     }catch(e){note(e.message==='key'?'Remove the API key from your notes and searches.':'Could not save. Check available browser storage.')}
@@ -166,8 +181,8 @@ export default function App() {
   async function resume(id){
     try{
       const snapshot=await library('load',id)
-      const {repo,history,notes,goal,done,focus,checked}=snapshot
-      change(repo);setHistory(history);setProgress({notes,goal,done,focus,checked})
+      const {repo,history,notes,goal,done,focus,checked,intent,completed,decisions,solved}=snapshot
+      change(repo);setHistory(history);setProgress({notes,goal,done,focus,checked,intent,completed,decisions,solved})
       if(history.length){setCurrent(history[0]);setMode(history[0].mode);setQuery(history[0].q);go('Search')}
     }catch{note('Could not open the selected workspace.')}
   }
@@ -176,7 +191,8 @@ export default function App() {
     catch{note('Delete failed. Check browser storage.')}
   }
   function shelf(){note('');refreshLabels();show('Saved workspaces')}
-  function change(next) {
+  function change(next,credential="") {
+    accessToken(credential)
     worker.current?.terminate();worker.current=null;latest.current++
     setTool('Map');setProgress(emptyProgress());setLarge(!!next.large)
     setMode('Ask');open(null);setCap(50)
@@ -192,21 +208,21 @@ export default function App() {
     show('');
     warn('');
   }
-  async function load(read){
+  async function load(read,credential=""){
     if(job.current || busy)return
     const task=new AbortController()
     job.current=task
     wait('Reading source files…');warn('')
     try{
       const next=await read({large,signal:task.signal,progress:(n,count)=>wait('Reading '+n+' / '+count+' files…')})
-      if(!task.signal.aborted)change(next)
+      if(!task.signal.aborted)change(next,credential)
     }catch(e){warn(task.signal.aborted?'Import cancelled.':e.message)}
     finally{job.current=null;wait('')}
   }
   const sizeProps={large,onChange:setLarge,busy:job.current?busy:'',cancel:()=>job.current?.abort()}
   function stage(action,q,matches){
     if(busy)return
-    if(key && q.includes(key)){warn('Remove your API key first.');go('Overview');return}
+    if((key && q.includes(key))||(token&&q.includes(token))){warn('Remove your API key first.');go('Overview');return}
     latest.current++
     const unique=new Map()
     for(const hit of matches) if(!unique.has(hit.file.path))unique.set(hit.file.path,hit)
@@ -219,7 +235,7 @@ export default function App() {
   }
   function search(q) {
     if(!q.trim() || busy)return
-    if(key && q.includes(key)){warn('Remove your API key before searching.');return}
+    if((key && q.includes(key))||(token&&q.includes(token))){warn('Remove your API key before searching.');return}
     if(!repo.large || !window.Worker) return stage(mode,q,rank(files,q))
     const id=++latest.current
     const fresh=!worker.current
@@ -251,10 +267,11 @@ export default function App() {
     warn('');
     try {
       const hits = current.hits.filter(h=>current.selected.includes(h.file.path));
+      if([key,token].filter(Boolean).some(secret=>current.q.includes(secret)||hits.some(h=>h.snippet.includes(secret)||h.file.path.includes(secret))))throw Error('Remove credentials before sharing.')
       const result = provider==='Ollama' ? await localAnswer(model,current.mode+' — '+current.q,hits) : serverEnabled
         ? await selectedAnswer(key,current,hits,save,provider,model)
         : {answer:await ask(key,current.mode+' — '+current.q,hits)};
-      const updated = { ...current, provider,model, used:hits.map(h=>h.file.path), ...result };
+      const updated = { ...current, warning:undefined, sources:undefined, cited:undefined, provider,model, used:hits.map(h=>h.file.path), ...result };
       setHistory(h => h.map(item => (item.id === updated.id ? updated : item)));
       setCurrent(c => (c?.id === updated.id ? updated : c));
     } catch (e) {
@@ -265,7 +282,8 @@ export default function App() {
   }
   function view(hit) {
     setWrap(null);
-    open(hit);
+    if(!hit?.file){warn('Source unavailable. Reopen the project and try again.');return}
+    open({...hit,offset:Math.max(0,Math.floor(((hit.line||1)-1)/1200)*1200),count:hit.file.text.split('\n').length});
     show('Source');
     requestAnimationFrame(() =>
       document.querySelector('dialog mark')?.scrollIntoView({ block: 'center' })
@@ -365,7 +383,7 @@ export default function App() {
           }}/>
         <article>
           {!files.length ? <Start sizeProps={sizeProps} shelf={shelf} count={labels.length} busy={busy} error={error} input={input}
-            loadURL={(url,ref,scope)=>load(opts=>github(url,ref,scope,opts))}
+            loadURL={(url,ref,scope,t)=>load(opts=>github(url,ref,scope,{...opts,token:t}),t)}
             chooseFiles={()=>filePicker.current.click()} chooseFolder={()=>picker.current.click()}/> : <>
           <section className="identity">
           <Terrain name={repo.name}/>
@@ -385,22 +403,25 @@ export default function App() {
           </div>
           {repo.sha && <div className="revision">
             <a target="_blank" rel="noreferrer" href={'https://github.com/'+repo.name+'/tree/'+repo.sha}>{repo.ref} / {repo.sha.slice(0,8)} {repo.scope}</a>
-            <button disabled={!!busy} onClick={()=>{show('Add repository');load(opts=>github(repo.url,repo.ref,repo.scope,opts))}}>Refresh index</button>
+            {repo.restricted&&!token?<button disabled={!!busy} onClick={()=>show('Add repository')}>Reconnect GitHub</button>:<button disabled={!!busy} onClick={()=>{show('Add repository');load(opts=>github(repo.url,repo.ref,repo.scope,{...opts,token}),token)}}>Refresh index</button>}
+            {token&&<button disabled={!!busy} onClick={()=>accessToken('')}>Disconnect GitHub</button>}
           </div>}
           </section>
           {busy && !modal && <p role="status">{busy}</p>}
           <div className="studio-actions">
             {page==='Studio' ? <strong>Project studio</strong> : <>
               <button disabled={!!busy} onClick={()=>{setTool('Map');go('Studio')}}><Icon name="Studio"/>Explore studio</button>
+              <button disabled={!!busy} onClick={()=>{setTool('Autopilot');go('Studio')}}>Autopilot</button>
               <button disabled={!!busy} onClick={()=>{setTool('Learn');go('Studio')}}>Learning path</button>
             </>}
+            <button disabled={!!busy} title="Ctrl / ⌘ Shift K" onClick={()=>show('Commands')}>Commands ⌘</button>
             <button disabled={!!busy} onClick={shelf}>Workspaces · {labels.length}</button>
           </div>
-          {page==='Studio' && <React.Suspense fallback={<p>Preparing studio…</p>}>
-            <Studio repo={repo} view={view} stage={stage} labels={labels} progress={progress} update={update}
+          {page==='Studio' && <ToolBoundary back={()=>go('Overview')}><React.Suspense fallback={<p>Preparing studio…</p>}>
+            <Studio key={generation} token={token} history={history} provider={provider} model={model} configure={()=>show('Gemini key')} repo={repo} view={view} stage={stage} labels={labels} progress={progress} update={update}
               save={shelf} busy={!!busy} tool={tool} setTool={setTool}/>
-          </React.Suspense>}
-          <div hidden={page!=='Changes'}><Changes key={generation} repo={repo} view={view}/></div>
+          </React.Suspense></ToolBoundary>}
+          <div hidden={page!=='Changes'}><Changes token={token} key={generation} repo={repo} view={view}/></div>
           {page==='Impact' && <Impact files={files} view={view}/>}
           {(repo.skipped > 0 || repo.truncated) && (
             <details className="import-warning">
@@ -499,6 +520,7 @@ export default function App() {
                 )}
               </header>
               <p>{current.q}</p>
+              {current.answer&&<div className="review-tools">{['Verify','Debate','Podcast'].map(t=><button key={t} className="outline" onClick={()=>{setTool(t);go('Studio')}}>{t}</button>)}</div>}
               {serverEnabled && <>
                 <label hidden={provider==='Ollama'} className="context-choice"><input type="checkbox" checked={save}
                   disabled={!!busy} onChange={e=>setSave(e.target.checked)}/>
@@ -669,7 +691,7 @@ export default function App() {
             input.current?.focus();
             return;
           }
-          if(['Map','Learn','Connect','Interview','Docs','Risk','Handoff','Debug'].includes(target)){
+          if(toolsList.includes(target)){
             setTool(target);go('Studio');window.scrollTo(0,0);return
           }
           if (target==='Gemini key' || target==='Add repository') {
@@ -685,17 +707,26 @@ export default function App() {
           title={modal === 'Source' ? source.file.path : modal==='Gemini key'?'AI model':modal}
           close={close}
         >
+          {modal==='Commands'&&<Palette items={['Overview','Files','Impact','Changes','History',...toolsList,'AI model','Workspaces','Add repository']} select={name=>{
+            if(name==='AI model')return show('Gemini key')
+            if(name==='Workspaces')return shelf()
+            if(name==='Add repository')return show(name)
+            close()
+            if(toolsList.includes(name)){setTool(name);go('Studio')}else go(name)
+            window.scrollTo(0,0)
+          }}/>}
           {modal === 'Add repository' && (
             <>
               <SizeChoice {...sizeProps}/>
               <form
                 onSubmit={e => {
                   e.preventDefault();
-                  const {url,ref,scope} = e.target.elements;
-                  load(opts=>github(url.value,ref.value,scope.value,opts));
+                  const {url,ref,scope,access} = e.target.elements;
+                  const t=access.value.trim();access.value=''
+                  load(opts=>github(url.value,ref.value,scope.value,{...opts,token:t}),t);
                 }}
               >
-                <p>Public GitHub URL</p>
+                <p>GitHub URL</p><GitAccess/>
                 <input
                   name="url" type="url" autoCapitalize="none" autoCorrect="off" spellCheck={false}
                   required
@@ -730,12 +761,18 @@ export default function App() {
             configure={(p,m,k)=>{setProvider(p);setModel(m);setKey(k);setSave(false);close()}}/>}
           {modal === 'Source' && (
             <>
+            {source.count>1200&&<div className="review-tools">
+              <button disabled={!source.offset} onClick={()=>open({...source,offset:source.offset-1200})}>Previous</button>
+              <span>{source.offset+1}–{Math.min(source.count,source.offset+1200)} of {source.count}</span>
+              <button disabled={source.offset+1200>=source.count} onClick={()=>open({...source,offset:source.offset+1200})}>Next</button>
+            </div>}
             <label className="wrap-option">
               <input type="checkbox" checked={wrap} onChange={e=>setWrap(e.target.checked)}/>
               Wrap lines
             </label>
-            <pre className={wrap?'source wrapped':'source'} tabIndex={0}>
-              {source.file.text.split('\n').map((s, i) => {
+            <pre key={source.offset} className={wrap?'source wrapped':'source'} tabIndex={0}>
+              {source.file.text.split('\n').slice(source.offset,source.offset+1200).map((s, j) => {
+                const i=j+source.offset
                 const Tag = i + 1 === source.line ? 'mark' : 'div';
                 return (
                   <Tag key={i}>

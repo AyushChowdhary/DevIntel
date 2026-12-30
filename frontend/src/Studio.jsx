@@ -1,3 +1,8 @@
+import {groups} from './intelligence.js'
+import {Planner,Health,Deploy,Audit} from './Planner.jsx'
+import {Universe,Replay,Timeline,Pulls,Monitor} from './Explore.jsx'
+import {Practice,Debate} from './Practice.jsx'
+import Memory from './Memory.jsx'
 import React,{useState,useMemo} from 'react'
 import {dependencyGraph} from './graph.js'
 import {recheck,assess,learning,frames,interview,contracts,crossHits,documentation,excerpt,exportText} from './insights.js'
@@ -98,7 +103,7 @@ function Recheck({repo,labels,view}){
   </section>
 }
 
-export default function Studio({repo,view,stage,labels,progress,update,save,busy,tool,setTool}){
+export default function Studio({token,history,provider,model,configure,repo,view,stage,labels,progress,update,save,busy,tool,setTool}){
   const {files}=repo
   const graph=useMemo(()=>dependencyGraph(files),[files])
   const nodes=useMemo(()=>[...graph.values()].sort((a,b)=>b.callers.length-a.callers.length),[graph])
@@ -115,18 +120,32 @@ export default function Studio({repo,view,stage,labels,progress,update,save,busy
   const card=cards[round]
   const reference=h=><button className="row" key={h.file.path+':'+h.line} onClick={()=>view(h)}><strong>{h.file.path}</strong><span>L{h.line} ↗</span></button>
   const prepare=(title,q,hits)=> <button className="outline" disabled={busy} onClick={()=>stage('Ask',q,hits())}>{title} ↗</button>
+  const group=Object.keys(groups).find(g=>groups[g].includes(tool))||'Explore'
+  const props={graph,repo,view,stage,labels,progress,update,save,tool,setTool,path,node,nodes,steps,choose,history,provider,model,configure}
   return <section className="studio">
+    <div className="categories" aria-label="Tool groups">{Object.entries(groups).map(([g,list])=><button key={g} aria-pressed={g===group} onClick={()=>setTool(list[0])}>{g}</button>)}</div>
     <div className="tool-tabs" aria-label="Studio tools">
-      {['Map','Learn','Debug','Connect','Docs','Risk','Interview','Handoff'].map(t=>
-        <button key={t} aria-pressed={tool===t} onClick={()=>setTool(t)}>{t}</button>)}
+      {groups[group].map(t=>
+        <button key={t} aria-pressed={tool===t} onClick={()=>setTool(t)}>{t==='Learn'?'Reading path':t}</button>)}
     </div>
     <div className="panel">
-      {['Map','Risk','Interview'].includes(tool) && <>
+      {['Map','Risk','Interview','Rehearsal','Universe','Replay','Explain','Podcast','Challenge','Memory'].includes(tool) && <>
         <label className="studio-title" htmlFor="module">Focus file</label>
         <select id="module" value={path} onChange={e=>choose(e.target.value)}>
           {nodes.map(n=><option key={n.file.path}>{n.file.path}</option>)}
         </select>
       </>}
+      {['Autopilot','Rehearsal'].includes(tool)&&<Planner key={tool} {...props}/>}
+      {tool==='Memory'&&<Memory {...props}/>}
+      {tool==='Universe'&&<Universe {...props}/>}
+      {tool==='Replay'&&<Replay key={path} {...props}/>}
+      {tool==='Timeline'&&<Timeline token={token} {...props}/>}
+      {tool==='Pull requests'&&<Pulls token={token} {...props}/>}
+      {tool==='Health'&&<><Health {...props}/><Monitor token={token} {...props}/></>}
+      {tool==='Deploy'&&<Deploy {...props}/>}
+      {tool==='Verify'&&<Audit {...props}/>}
+      {tool==='Debate'&&<Debate {...props}/>}
+      {['Explain','Podcast','Challenge','Voice'].includes(tool)&&<Practice key={tool+path} {...props}/>}
       {tool==='Map' && <>
         <MapView node={node} select={choose} view={view}/>
         <div className="review-tools"><button className="primary" onClick={()=>setTool('Risk')}>Assess this change</button>
