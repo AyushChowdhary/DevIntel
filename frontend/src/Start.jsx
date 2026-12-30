@@ -3,7 +3,7 @@ import Terrain from './Terrain'
 import {Daybreak} from './Appearance'
 import './start.css'
 
-export default function Start({busy,error,loadURL,chooseFolder,input}) {
+export default function Start({busy,error,loadURL,chooseFolder,chooseFiles,input}) {
   return <section className="start">
     <div className="identity">
       <Terrain name="DevIntel"/>
@@ -38,8 +38,9 @@ export default function Start({busy,error,loadURL,chooseFolder,input}) {
         <svg aria-hidden viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z"/></svg>
         Open local folder
       </button>
+      <button className="outline" onClick={chooseFiles} disabled={!!busy}>Open files</button>
       <p>Local search stays in this tab. AI is optional.</p>
     </div>
-    <p className="bounds">Up to 120 supported files per import, 128 KB each. For larger projects, select a subfolder. <a className="link" href="/guide.html" target="_blank" rel="noreferrer">Code review guide ↗</a></p>
+    <p className="bounds">Up to 400 supported files, 128 KiB (131,072 bytes) each, 16 MiB total. GitHub file and folder links also work. <a className="link" href="/guide.html" target="_blank" rel="noreferrer">Code review guide ↗</a></p>
   </section>
 }

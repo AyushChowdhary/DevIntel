@@ -14,7 +14,7 @@ body{max-width:42rem;margin:5vh auto;padding:0 6vw 5vh}a,small{color:var(--accen
 <main><h1>From a bug report to a review checklist</h1>
 <p>Suppose a search result points to the wrong line. Here’s how to find the code responsible and decide what to test before merging a fix.</p>
 <h2>01 &nbsp; Index the code you want to inspect</h2>
-<p>Paste the public repository URL in DevIntel. To follow this walkthrough, use <a href="https://github.com/AyushChowdhary/DevIntel">DevIntel’s own repository</a>. Choose a branch or commit if needed. For a private project, open a local folder. Index up to 120 supported files of 128 KB each. Choose a smaller subfolder for larger projects.</p>
+<p>Paste the public repository URL in DevIntel. To follow this walkthrough, use <a href="https://github.com/AyushChowdhary/DevIntel">DevIntel’s own repository</a>. Choose a branch or commit if needed. For a private project, open a local folder. Use Open files for individual files, or paste a GitHub file or folder link. Index up to 400 supported files of 128 KiB each (16 MiB combined). Choose a smaller subfolder for larger projects.</p>
 <h2>02 &nbsp; Locate the matching line</h2>
 <p>In Files, filter paths by <code>frontend/src</code>. Expand Find text and enter <code>findLines</code>. Select Whole identifier to exclude longer names. Open the definition in <code>review.js</code> and check how the code converts a zero-based index to a line number.</p>
 <h2>03 &nbsp; Decide what to retest</h2>

@@ -1,8 +1,8 @@
 // The same product guide powers the offline responses and grounds Gemini.
 const topics = {
-  import: ['How do I add a repository?', 'On the start screen or under Add repository, paste a public URL like https://github.com/owner/repo, then choose Index repository. Put the branch and subfolder in their own fields. For a private project, choose Open local folder instead.', 'Add repository'],
-  limit: ['Why are some files missing?', 'DevIntel reads up to 120 eligible source files per import, each at most 128 KB. Empty files, hidden paths, generated folders, unsupported types and some sensitive filenames are skipped. Try importing a smaller subfolder or opening that folder locally.', 'Add repository'],
-  failed: ['Why did my import fail?', 'Use the public repository root URL, without /tree/ or /blob/. Try leaving both optional fields empty to check the default branch. If GitHub is rate limiting requests or the project is private, open a local folder.', 'Add repository'],
+  import: ['How do I add a repository?', 'On the start screen or under Add repository, paste a public URL like https://github.com/owner/repo, then choose Index repository. Put the branch and subfolder in their own fields. For a private project, choose Open files or Open local folder.', 'Add repository'],
+  limit: ['Why are some files missing?', 'DevIntel reads up to 400 eligible source files per import, each at most 128 KiB (131,072 bytes), with 16 MiB total. Empty files, hidden paths, generated folders, unsupported types and some sensitive filenames are skipped. Try importing a smaller subfolder or opening that folder locally.', 'Add repository'],
+  failed: ['Why did my import fail?', 'Use a public repository, file or folder link. For branches with slashes, use the repository root URL and separate branch and path fields. Try leaving both optional fields empty to check the default branch. If GitHub is rate limiting requests or the project is private, open a local folder.', 'Add repository'],
   key: ['How do I connect Gemini?', 'Open Gemini key, paste your own API key in the password field and choose Use key for this session. Never paste it into chat. Reloading clears it. If Google rejects a request, check model access, quota and the key in Google AI Studio.', 'Gemini key'],
   changes: ['How do I compare revisions?', 'Open Changes. Enter a base branch, tag or commit, or choose an earlier local folder. Compare against the current index, open Before and After, and export your checklist before refreshing or switching repositories.', 'Changes'],
   impact: ['How do I trace a change?', 'Open Impact and select a file. Direct callers import it themselves. Level 2 callers import one of those files. Click a caller to see its import line. Only indexed local Python, JavaScript and TypeScript imports are traced. Aliases and dynamic imports can be missed.', 'Impact'],
@@ -20,7 +20,7 @@ const rules = [
   ['privacy',/privacy|private data|secure|safe|sent|send|upload.*google|share|store.*key/],
   ['theme',/theme|dark|light mode|sunrise|appearance|animation/],
   ['key',/api.?key|quota|429|401|403|connect.*gemini|gemini.*(error|fail|work|key)|invalid key|key\b/],
-  ['limit',/missing|partial|large|120|skipp|limit.*file|not all|incomplete/],
+  ['limit',/missing|partial|large|400|128|skipp|limit.*file|not all|incomplete/],
   ['failed',/fail|rate limit|cannot import|can.t import|invalid url|could not read|import.*error/],
   ['history',/export|history|save|download|notes|previous/],
   ['refresh',/refresh|latest|update|outdated|reindex/],

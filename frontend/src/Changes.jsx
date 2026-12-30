@@ -55,7 +55,7 @@ export default function Changes({repo,view}) {
     {error && <p role="alert">{error}</p>}
     {base && <>
       <h3>{label(base)} → {label(repo)} · {checked.size} / {rows.length} reviewed</h3>
-      <p>Indexed paths only. Renames appear as removal and addition. Caller estimates include both snapshots. {base.skipped+repo.skipped} oversized files excluded across snapshots.</p>
+      <p>Indexed paths only. Renames appear as removal and addition. Caller estimates include both snapshots. {base.skipped+repo.skipped} oversized or unreadable files excluded across snapshots.</p>
       {!rows.length ? <p>No differences in indexed files.</p> : <div className="review-tools">
         <label><input type="checkbox" checked={pending} onChange={()=>filter(!pending)}/>Hide reviewed</label>
         <button className="outline" onClick={download}>Export checklist</button>

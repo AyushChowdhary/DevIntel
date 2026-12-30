@@ -7,7 +7,9 @@ import zipfile
 from urllib.parse import urlparse
 
 SUPPORTED = set(
-    "py js jsx ts tsx java go rs rb php cs c cpp h md sql swift kt vue mjs".split()
+    "py js jsx ts tsx java go rs rb php cs c cpp h md sql swift kt vue mjs css html "
+    "cjs cts mts pyi cc cxx hpp hxx kts htm scss sass less svelte astro dart scala lua "
+    "sh bash zsh ps1 r json yml yaml toml xml txt mdx graphql proto gradle ipynb".split()
 )
 SKIP = set("node_modules dist build vendor coverage venv __pycache__".split())
 
@@ -69,14 +71,19 @@ def files_in(archive):
             if (
                 entry.is_dir()
                 or len(path.parts) < 2
-                or path.suffix[1:].lower() not in SUPPORTED
+                or (path.suffix[1:].lower() not in SUPPORTED and path.name.lower() not in {"dockerfile", "makefile"})
             ):
                 continue
-            if any(part.startswith(".") or part in SKIP for part in path.parts):
+            relative = "/".join(path.parts[1:]).lower()
+            if any(part.startswith(".") or part.lower() in SKIP for part in path.parts[1:]):
+                continue
+            if re.search(r"(^|/)backend/web/|\.min\.|secret|credential|private[_-]?key|service[_-]?account|\.env\.",relative):
+                continue
+            if path.name.lower() in {"package-lock.json", "npm-shrinkwrap.json", "google-services.json", "composer.lock.json"}:
                 continue
             if (entry.external_attr >> 16) & 0o170000 == 0o120000:
                 continue
-            if entry.file_size > 128000 or len(entry.filename) > 500:
+            if entry.file_size > 128 * 1024 or len(entry.filename) > 500:
                 partial = True
                 continue
             if total + entry.file_size > 2_000_000 or len(files) >= 400:

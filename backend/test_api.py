@@ -161,5 +161,24 @@ class API(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(len(d["content"]) <= 1400 for d in docs))
 
 
+class ArchiveSizeTests(unittest.TestCase):
+    def test_inclusive_file_limit_and_filtered_paths(self):
+        from io import BytesIO
+        from zipfile import ZipFile
+        from app.services.github_loader import files_in
+        archive = BytesIO()
+        with ZipFile(archive, "w") as z:
+            z.writestr("repo/src/a.py", b"x" * 128000)
+            z.writestr("repo/src/b.cjs", "é" * 65536)
+            z.writestr("repo/src/c.py", b"x" * 131073)
+            z.writestr("repo/Dockerfile", "FROM scratch")
+            z.writestr("repo/private_key.json", "{}")
+            z.writestr("repo/backend/web/assets/script.js", "bundle")
+        files, partial = files_in(archive)
+        self.assertTrue(partial)
+        self.assertEqual([p for p,_ in files], ["src/a.py", "src/b.cjs", "Dockerfile"])
+        self.assertEqual(len(files[1][1].encode()), 131072)
+
+
 if __name__ == "__main__":
     unittest.main()

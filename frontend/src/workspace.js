@@ -21,70 +21,95 @@ const extensions = {
   swift: 'Swift',
   kt: 'Kotlin',
   vue: 'Vue',
+  cjs:'JavaScript', cts:'TypeScript', mts:'TypeScript', pyi:'Python',
+  cc:'C++', cxx:'C++', hpp:'C++', hxx:'C++', kts:'Kotlin',
+  htm:'HTML', scss:'SCSS', sass:'Sass', less:'Less',
+  svelte:'Svelte', astro:'Astro', dart:'Dart', scala:'Scala', lua:'Lua',
+  sh:'Shell', bash:'Shell', zsh:'Shell', ps1:'PowerShell', r:'R',
+  json:'JSON', yml:'YAML', yaml:'YAML', toml:'TOML', xml:'XML',
+  txt:'Text', mdx:'MDX', graphql:'GraphQL', proto:'Protobuf',
+  dockerfile:'Docker', makefile:'Make', gradle:'Gradle', ipynb:'Jupyter',
+
 };
-export const language = path => extensions[path.split('.').pop().toLowerCase()];
+const kind = path => path.split('/').pop().split('.').pop().toLowerCase()
+export const language = path => extensions[kind(path)]
+export const MAX_BYTES = 128 * 1024
+const MAX_FILES = 400
+const MAX_TOTAL = 16 * 1024 * 1024
 export function supported(path) {
-  return (
-    Object.hasOwn(extensions, path.split('.').pop().toLowerCase()) &&
-    !/(^|\/)(\.|node_modules\/|backend\/web\/|build\/|dist\/|vendor\/|coverage\/|venv\/|__pycache__\/)|\.min\.|(secret|credential|private[_-]?key)/i.test(
-      path
-    )
-  );
+  return Object.hasOwn(extensions,kind(path)) &&
+    !/(^|\/)(\.|node_modules\/|backend\/web\/|build\/|dist\/|vendor\/|coverage\/|venv\/|__pycache__\/)|\.min\.|(secret|credential|private[_-]?key|service[_-]?account)|(?:^|\/)(?:package-lock|npm-shrinkwrap|composer\.lock|google-services)\.json$|\.env\./i.test(path)
 }
 
 async function collect(name, entries, read, extra = {}) {
-  const candidates = entries.filter(f => f.size <= 128000 && supported(f.path));
-  if(extra.truncated) throw Error('GitHub returned an incomplete tree. Open a local subfolder instead.')
-  if(candidates.length>120) throw Error('More than 120 eligible files. Choose a smaller subfolder to index all eligible files.')
-  const queue = [...candidates];
-  const files = [];
-  let failed = 0;
+  if (extra.truncated) throw Error('GitHub returned an incomplete tree. Open a local subfolder instead.')
+  const eligible = entries.filter(f=>supported(f.path))
+  if (!eligible.length) throw Error('No supported source paths found. Check the path, file type and excluded folders.')
+  const oversized = eligible.filter(f=>f.size>MAX_BYTES).length
+  const queue = eligible.filter(f=>!(f.size>MAX_BYTES) && f.size!==0)
+  if (queue.length>MAX_FILES || queue.reduce((n,f)=>n+(f.size||0),0)>MAX_TOTAL)
+    throw Error('Over 400 eligible files or 16 MiB total. Choose a smaller subfolder or select individual files.')
+  if (new Set(queue.map(f=>f.path)).size!==queue.length)
+    throw Error('Duplicate filenames. Open the parent folder to preserve separate paths.')
+  const files = [], skippedFiles = []
+  let total = 0
   async function worker() {
     while (queue.length) {
-      const entry = queue.shift();
+      const entry = queue.shift()
       try {
-        const text = await read(entry);
-        if (!text.trim()) continue;
-        if (!text.includes('\0') && text.length <= 128000)
-          files.push({ path: entry.path, text });
-        else failed++;
+        const text = await read(entry)
+        if (!text.trim()) continue
+        const bytes = new TextEncoder().encode(text).length
+        if (bytes>MAX_BYTES || text.includes('\0')) {
+          skippedFiles.push(entry.path)
+          continue
+        }
+        total += bytes
+        files.push({path:entry.path,text})
       } catch {
-        failed++;
+        skippedFiles.push(entry.path)
       }
     }
   }
-  await Promise.all(Array.from({ length: 6 }, worker));
-  if (failed) throw Error('One or more files could not be read. Retry or open a local subfolder.')
-  if (!files.length) throw Error('No supported source files under 128 KB found.')
-  files.sort((a, b) => a.path.localeCompare(b.path));
-  return { name, files, skipped: entries.filter(f=>supported(f.path) && f.size>128000).length, ...extra };
+  await Promise.all(Array.from({length:6},worker))
+  if (total>MAX_TOTAL) throw Error('Over 16 MiB total. Choose a smaller subfolder.')
+  if (!files.length) {
+    if (skippedFiles.length) throw Error('Cannot read '+skippedFiles[0]+'. Check for binary data or GitHub rate limits, then retry or select files locally.')
+    if (oversized) throw Error('No non-empty supported files within 128 KiB (131,072 bytes) each.')
+    throw Error('The selected source files are empty.')
+  }
+  files.sort((a,b)=>a.path.localeCompare(b.path))
+  return {name,files,skipped:oversized+skippedFiles.length,oversized,skippedFiles,...extra}
 }
 
-export function folder(input) {
-  const entries = Array.from(input, file => ({
-    file,
-    size: file.size,
-    path: file.webkitRelativePath.split('/').slice(1).join('/'),
-  }));
-  return collect(input[0].webkitRelativePath.split('/')[0], entries, e =>
-    e.file.text()
-  );
+export async function folder(input) {
+  const entries = Array.from(input,file=>{
+    const relative = file.webkitRelativePath || ''
+    const path = relative.includes('/') ? relative.slice(relative.indexOf('/')+1) : file.name || relative
+    return {file,size:file.size,path}
+  })
+  if (!entries.length) throw Error('Choose at least one source file.')
+  const root = input[0].webkitRelativePath?.split('/')[0]
+  return collect(root || (entries.length===1 ? entries[0].path : 'Local files'), entries,e=>e.file.text())
 }
 
 export async function github(url, ref = '', scope = '') {
-  const match = url
-    .trim()
-    .match(/^https:\/\/github\.com\/([\w-]+)\/([\w.-]+?)\/?$/i);
-  const repo = match?.[2].replace(/\.git$/, '');
-  if (!repo || /^\.+$/.test(repo))
-    throw Error('Use https://github.com/owner/repository');
-  const name = match[1] + '/' + repo;
-  const api = 'https://api.github.com/repos/' + name;
-  ref = ref.trim() || 'HEAD';
-  scope = scope.trim().replace(/^\/+|\/+$/g, '');
-  if (['.', '..'].includes(ref)) throw Error('Invalid revision');
+  let link
+  try { link = new URL(url.trim()) } catch { throw Error('Use https://github.com/owner/repository') }
+  const [owner,project,route,revision,...parts] = link.pathname.replace(/\/+$/,'').slice(1).split('/').map(decodeURIComponent)
+  const repo = project?.replace(/\.git$/i,'')
+  if (!['https://github.com','https://www.github.com'].includes(link.origin) || link.username || link.password ||
+      !/^[\w-]+$/.test(owner) || !repo || !/^[\w.-]+$/.test(repo) || /^\.+$/.test(repo) ||
+      (route!==undefined && (!['blob','tree'].includes(route) || !revision || (route==='blob'&&!parts.length))))
+    throw Error('Use a public GitHub repository, tree or file URL.')
+  const name = owner+'/'+repo
+  url = 'https://github.com/'+name
+  const api = 'https://api.github.com/repos/'+name
+  ref = ref.trim() || revision || 'HEAD'
+  scope = (scope.trim() || parts.join('/')).replace(/^\/+|\/+$/g,'')
+  if (['.', '..'].includes(ref)) throw Error('Invalid revision')
   const head = await fetch(api + '/commits/' + encodeURIComponent(ref), {
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.timeout(20000), cache:'no-store',
   });
   if (!head.ok)
     throw Error(
@@ -100,10 +125,35 @@ export async function github(url, ref = '', scope = '') {
         ? 'GitHub rate limit reached. Try a local folder.'
         : 'Check the URL and make sure the repository is public.'
     );
-  const { tree, truncated } = await res.json();
+  let { tree, truncated } = await res.json();
+  // A complete scoped listing can still be fetched when a large root tree is truncated.
+  if (truncated && scope) {
+    const folders = scope.split('/')
+    if (folders.length>12) throw Error('Deep path in a large project. Open the folder locally.')
+    let current = sha
+    for (const [i,part] of folders.entries()) {
+      const level = await fetch(api+'/git/trees/'+current,{signal:AbortSignal.timeout(15000)})
+      if (!level.ok) throw Error('Cannot load this GitHub path. Check the path or GitHub rate limit.')
+      const entry = (await level.json()).tree.find(e=>e.path===part)
+      if (!entry || (entry.type!=='tree' && i!==folders.length-1)) throw Error('GitHub path not found.')
+      current = entry.sha
+      if (i!==folders.length-1) continue
+      if (entry.type==='blob') {
+        tree = [{...entry,path:scope}]
+        truncated = false
+      } else if (entry.type==='tree') {
+        const subtree = await fetch(api+'/git/trees/'+current+'?recursive=1',{signal:AbortSignal.timeout(20000)})
+        if (!subtree.ok) throw Error('Cannot read this folder. Check the GitHub rate limit.')
+        const nested = await subtree.json()
+        tree = nested.tree.map(e=>({...e,path:scope+'/'+e.path}))
+        truncated = nested.truncated
+      }
+    }
+  }
+  let fallbacks = 8
   return collect(
     name,
-    tree.filter(f => (!scope || f.path.startsWith(scope+'/')) && f.type === 'blob' && f.mode !== '120000'),
+    tree.filter(f => (!scope || f.path===scope || f.path.startsWith(scope+'/')) && f.type === 'blob' && f.mode !== '120000'),
     async f => {
       const path = f.path.split('/').map(encodeURIComponent).join('/');
       const raw = 'https://raw.githubusercontent.com/' + name + '/' + sha + '/' + path;
@@ -115,6 +165,14 @@ export async function github(url, ref = '', scope = '') {
         } catch {
           if (attempt) break;
         }
+      }
+      // Allow a bounded number of GitHub API retries if the raw CDN is unavailable.
+      if (fallbacks>0 && /^[a-f0-9]{40}$/i.test(f.sha)) {
+        fallbacks--
+        const blob = await fetch(api+'/git/blobs/'+f.sha,{
+          headers:{Accept:'application/vnd.github.raw+json'},signal:AbortSignal.timeout(12000)
+        })
+        if(blob.ok) return await blob.text()
       }
       throw Error('Source unavailable');
     },

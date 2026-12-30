@@ -20,7 +20,7 @@ Impact uses static import patterns and a breadth-first traversal with cycle dete
 
 ## What runs where
 
-The hosted React app performs keyword and identifier ranking inside your browser. GitHub imports resolve the default branch to a commit, read its recursive tree, then fetch up to 120 eligible files with six concurrent readers. Each file must be at most 128,000 bytes. If more than 120 eligible files are found, narrow the scope. Oversized files are excluded. GitHub rate limits and CORS can also affect imports. Use a local source folder for a smaller scope.
+The hosted React app performs keyword and identifier ranking inside your browser. GitHub imports resolve the default branch to a commit, read its recursive tree, then fetch up to 400 eligible files with six concurrent readers. The inclusive limit is 131,072 bytes (128 KiB) per file and 16 MiB total. Use Open files to select individual local files. GitHub tree and blob links work for simple branches. For branches containing slashes use the repository root URL with a separate revision and path. Oversized files are excluded. GitHub rate limits and CORS can also affect imports. Use a local source folder for a smaller scope.
 
 Search does not require credentials. For optional generation, enter your own Gemini key. The app sends the task, paths and up to five checked code excerpts directly to Google only when you click the Gemini action with a key set. Check for sensitive content first. Filename filtering cannot detect all secrets. The key and the last 25 searches are held in memory. The key survives repository switches until removed or the tab reloads. Exported notes can contain code.
 
@@ -85,7 +85,7 @@ See http://127.0.0.1:8000/docs. Use a fresh UUIDv4 in X-DevIntel-Session-ID for 
 
 The original /ingest, /query and /debug routes remain available. The old heuristic score was removed. Check sources, cited, warning and partial instead. A valid citation ID confirms only that an excerpt exists. It cannot prove a generated statement is correct. On insufficient retrieval the server skips Gemini. Invalid citation IDs, empty generations and truncated replies are rejected.
 
-The first semantic import downloads MiniLM. Imports read a public ZIP in memory without extracting or executing files. Limits are 24 MiB compressed, 30,000 archive entries, 400 source files, 128 KB per file, 2 MB combined and 1,800 chunks. Check partial before relying on coverage. Up to 64 public snapshots with source and vectors remain on disk. Older indexes can be evicted. The worker caches four FAISS indexes. Session associations expire after 24 hours.
+The first semantic import downloads MiniLM. Imports read a public ZIP in memory without extracting or executing files. Limits are 24 MiB compressed, 30,000 archive entries, 400 source files, 128 KiB per file, 2 MB combined and 1,800 chunks. Check partial before relying on coverage. Up to 64 public snapshots with source and vectors remain on disk. Older indexes can be evicted. The worker caches four FAISS indexes. Session associations expire after 24 hours.
 
 Generation records include a request ID, hashed session ID, operation, status, timestamp and processing duration. No key header is stored. Question and response content is off by default. Opted-in answers can contain code. Records expire after seven days or earlier when the rolling 100,000 request window fills. Cleanup runs on startup and roughly every ten minutes while running. SQLite storage is plaintext. Protect its directory, WAL files and backups.
 

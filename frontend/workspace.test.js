@@ -14,7 +14,7 @@ test('search ranks source lines and ignores empty matches',()=>{
 test('filter files and enforce limits',async()=>{
   for(const path of ['.env','lib/secrets.py','.git/config.js','node_modules/a.js','dist/demo.ts','src/bundle.min.js'])
     assert.equal(supported(path),false)
-  await assert.rejects(folder(Array.from({length:130},(_,i)=>({webkitRelativePath:'project/'+i+'.py',size:10,text:async()=>'pass'}))),/120 eligible/)
+  await assert.rejects(folder(Array.from({length:401},(_,i)=>({webkitRelativePath:'project/'+i+'.py',size:10,text:async()=>'pass'}))),/400 eligible/)
 })
 test('GitHub input validation and pinned blob',async t=>{
   await assert.rejects(github('https://example.com/me/test'))
@@ -96,7 +96,7 @@ test('help suggests contextual local answers and navigation without network',t=>
   assert.equal(suggest('Files',true)[0].id,'limit')
   assert.equal(quickHelp('Why did my import fail?').action,'Add repository')
   assert.equal(quickHelp('How can I export notes?').action,'History')
-  assert.match(quickHelp('Why are some files missing?').answer,/120/)
+  assert.match(quickHelp('Why are some files missing?').answer,/400/)
   assert.match(quickHelp('How do I change the theme?').answer,/moon/)
   assert.match(quickHelp('What are quantum numbers?').answer,/couldn’t match/)
   assert.equal(fetch.mock.calls.length,0)
@@ -158,4 +158,74 @@ test('Find text handles punctuation literally, case, whole symbols and large res
   assert.deepEqual(findLines(files,'foo',true,true).map(x=>x.line),[3])
   assert.equal(findLines(files,'.*[x]',false,false)[0].line,4)
   assert.equal(findLines([{text:'a\n'.repeat(1000)}],'a').length,501)
+})
+
+test('individual files and local folders use inclusive byte limits',async()=>{
+  const source=new File(['é'.repeat(65536)],'main.cjs')
+  const limit=new File(['x'.repeat(128000)],'main.py')
+  const over=new File(['x'.repeat(131073)],'big.py')
+  const files=await folder([source,limit,over])
+  assert.equal(files.files.length,2)
+  assert.equal(files.oversized,1)
+  assert.equal(files.files[0].text.length,65536)
+  assert.equal(files.files[0].path,'main.cjs')
+  await assert.rejects(folder([over]),/131,072/)
+  const nested = await folder([{webkitRelativePath:'project/lib/thing.hpp',size:131072,text:async()=>'x'.repeat(131072)}])
+  assert.equal(nested.files[0].path,'lib/thing.hpp')
+  assert.equal(nested.files[0].text.length,131072)
+})
+test('valid files survive failed, binary, empty and excluded entries',async()=>{
+  const result=await folder([new File(['FROM scratch'],'Dockerfile'),new File([''],'blank.py'),
+    {name:'fail.py',size:5,text:async()=>{throw Error()}},new File(['a\0b'],'binary.txt'),
+    new File(['{}'],'credentials.json'),new File(['data'],'service-account.json')])
+  assert.deepEqual(result.files.map(x=>x.path),['Dockerfile'])
+  assert.deepEqual(result.skippedFiles.sort(),['binary.txt','fail.py'])
+  assert.equal(result.skipped,2)
+})
+test('GitHub file and tree URLs preserve paths, revisions and exact byte boundary',async t=>{
+  const mock=t.mock.method(globalThis,'fetch',async url=>{
+    if(url.endsWith('/commits/main'))return Response.json({sha:'abc'})
+    if(url.includes('/git/trees/'))return Response.json({tree:[
+      {type:'blob',path:'src/a b.py',size:131072},{type:'blob',path:'src/large.py',size:131073},
+      {type:'blob',path:'src/test.yml',size:3},{type:'blob',path:'other/index.ts',size:4}]})
+    if(url.endsWith('/src/a%20b.py'))return new Response('a'.repeat(131072))
+    if(url.endsWith('/src/test.yml'))return new Response('a:b')
+    throw Error('unexpected file')
+  })
+  const file=await github('https://github.com/me/repo/blob/main/src/a%20b.py#L3')
+  assert.equal(file.files.length,1)
+  assert.equal(file.files[0].text.length,131072)
+  assert.equal(file.scope,'src/a b.py')
+  assert.equal(file.url,'https://github.com/me/repo')
+  const dir=await github('https://github.com/me/repo/tree/main/src/')
+  assert.equal(dir.files.length,2)
+  assert.equal(dir.oversized,1)
+  assert.ok(!mock.mock.calls.some(c=>c.arguments[0].endsWith('/large.py')))
+})
+test('raw GitHub failure falls back to the pinned blob',async t=>{
+  t.mock.method(globalThis,'fetch',async url=>{
+    if(url.endsWith('/commits/HEAD'))return Response.json({sha:'abc'})
+    if(url.includes('/git/trees/'))return Response.json({tree:[{type:'blob',path:'a.py',size:4,sha:'a'.repeat(40)}]})
+    if(url.includes('/git/blobs/'))return new Response('pass')
+    return new Response('',{status:503})
+  })
+  assert.equal((await github('https://github.com/me/test')).files[0].text,'pass')
+})
+test('projects with many small files fit while excessive total size is rejected',async()=>{
+  const project=await folder(Array.from({length:400},(_,i)=>new File(['pass'],i+'.py')))
+  assert.equal(project.files.length,400)
+  await assert.rejects(folder(Array.from({length:129},(_,i)=>({name:i+'.py',size:131072}))),/16 MiB/)
+})
+test('a direct file in a truncated repository is resolved by walking its tree', async t=>{
+  t.mock.method(globalThis,'fetch',async url=>{
+    if(url.endsWith('/commits/main'))return Response.json({sha:'abc'})
+    if(url.endsWith('/abc?recursive=1'))return Response.json({tree:[],truncated:true})
+    if(url.endsWith('/trees/abc'))return Response.json({tree:[{path:'lib',type:'tree',sha:'sub'}]})
+    if(url.endsWith('/trees/sub'))return Response.json({tree:[{path:'a.py',type:'blob',size:4}]})
+    if(url.endsWith('/abc/lib/a.py'))return new Response('pass')
+    throw Error('Unexpected URL')
+  })
+  const repo=await github('https://github.com/org/repo/blob/main/lib/a.py')
+  assert.equal(repo.files[0].path,'lib/a.py')
+  assert.equal(repo.truncated,false)
 })

@@ -103,6 +103,7 @@ export default function App() {
   const [mode, setMode] = useState('Ask');
   const input = useRef(null);
   const picker = useRef(null);
+  const filePicker = useRef(null);
   const { files } = repo;
   const {total,languages} = React.useMemo(()=>{
     const stats = {};
@@ -289,10 +290,16 @@ export default function App() {
                   e.target.value = '';
                 }}
               />
+        <input hidden type="file" multiple ref={filePicker} aria-label="Choose source files"
+          onChange={e=>{
+            const selected = Array.from(e.target.files)
+            e.target.value = ''
+            if (selected.length) load(folder(selected))
+          }}/>
         <article>
           {!files.length ? <Start busy={busy} error={error} input={input}
             loadURL={(url,ref,scope)=>load(github(url,ref,scope))}
-            chooseFolder={()=>picker.current.click()}/> : <>
+            chooseFiles={()=>filePicker.current.click()} chooseFolder={()=>picker.current.click()}/> : <>
           <section className="identity">
           <Terrain name={repo.name}/>
           <Daybreak/>
@@ -317,10 +324,11 @@ export default function App() {
           <div hidden={page!=='Changes'}><Changes key={generation} repo={repo} view={view}/></div>
           {page==='Impact' && <Impact files={files} view={view}/>}
           {(repo.skipped > 0 || repo.truncated) && (
-            <p>
-              Partial index. {repo.skipped} eligible files omitted or
-              unreadable. {repo.truncated && 'GitHub truncated the file list.'}
-            </p>
+            <details className="import-warning">
+              <summary>Partial index · {repo.oversized} oversized · {repo.skippedFiles.length} unreadable</summary>
+              <p>Files above 128 KiB are excluded. For failed downloads, retry with Refresh index or open the files locally.</p>
+              {repo.skippedFiles.map(path=><p key={path}>{path}</p>)}
+            </details>
           )}
           {['Overview', 'Search'].includes(page) && (
             <>
@@ -611,13 +619,14 @@ export default function App() {
                 <Icon name="Files" />
                 Open local folder
               </button>
+              <button className="outline" disabled={!!busy} onClick={()=>filePicker.current.click()}>Open files</button>
               <p>
-                Reads up to 120 non-empty source files, 128 KB each. Local search stays in
+                Reads up to 400 supported files, 128 KiB each, 16 MiB total. Local search stays in
                 this tab. Switching clears history.
               </p>
               {busy && <p role="status">{busy}</p>}
               {errorBox}
-              {error && <p>Check the root URL, branch and subfolder. For private projects or rate limits, try Open local folder.</p>}
+              {error && <p>Check the GitHub URL, branch and path. For private projects or rate limits, try Open local folder.</p>}
             </>
           )}
           {modal === 'Gemini key' && (
