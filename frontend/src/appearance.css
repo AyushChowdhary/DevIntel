@@ -87,6 +87,9 @@
   .bottom button.appearance {width:60px;padding-inline:6px}
 }
 ::view-transition,::view-transition-group(root),::view-transition-image-pair(root),::view-transition-old(root),::view-transition-new(root){pointer-events:none}
-@media(max-width:900px) and (prefers-reduced-motion:no-preference){
-  ::view-transition-new(root){animation-duration:260ms}
+@media (max-width:900px) and (prefers-reduced-motion:no-preference), (pointer:coarse) and (prefers-reduced-motion:no-preference){
+  :root,aside,nav,.panel,.composer,button,.categories,.identity p,dialog,input,select,textarea,#help-panel{
+    transition:background-color .24s ease,color .22s ease,border-color .22s ease;
+  }
+  .terrain,.daybreak{transition:opacity .24s ease}
 }

@@ -14,7 +14,7 @@ export function ThemeSwitch() {
       applyTheme(window, next)
       flushSync(() => setTheme(next))
     }
-    if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!document.startViewTransition || window.matchMedia('(max-width: 900px), (pointer: coarse), (prefers-reduced-motion: reduce)').matches) {
       update()
       return
     }
