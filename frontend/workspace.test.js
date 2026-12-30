@@ -229,3 +229,97 @@ test('a direct file in a truncated repository is resolved by walking its tree', 
   assert.equal(repo.files[0].path,'lib/a.py')
   assert.equal(repo.truncated,false)
 })
+
+import {assess,learning,frames,interview,contracts,crossHits,documentation} from './src/insights.js'
+import {localAnswer} from './src/server.js'
+const sample=[
+  {path:'src/main.js',text:"import './api'\nstart()"},
+  {path:'src/api.js',text:"import './core'\nfetch('/api/items/42')"},
+  {path:'src/core.js',text:'export function parse(input) {\n  return input.id\n}'},
+  {path:'tests/core.test.js',text:"import '../src/core'"},
+  {path:'README.md',text:'Guide'}
+]
+test('map, risk and documentation reflect actual callers and test imports',()=>{
+  const g=dependencyGraph(sample),risk=assess(g,'src/core.js')
+  assert.equal(risk.direct.length,1)
+  assert.equal(risk.callers.length,2)
+  assert.equal(risk.checks[0].file.path,'tests/core.test.js')
+  const steps=learning(g,'Testing')
+  assert.equal(steps[1].file.path,'tests/core.test.js')
+  const docs=documentation({files:sample,name:'example',skipped:0},g,steps)
+  assert.match(docs,/src\/api.js/)
+  assert.match(docs,/\/api\/items\/42/)
+  assert.match(interview(g,'src/core.js')[0].q,/parse/)
+})
+test('JavaScript and Python stack traces jump to correct lines and reject ambiguity',()=>{
+  assert.equal(frames(sample,'at resolve (/project/src/core.js:2:13)')[0].line,2)
+  assert.equal(frames([{path:'lib/a.py',text:'a\nb'}],'File "/root/lib/a.py", line 2, in demo')[0].line,2)
+  assert.equal(frames(sample,'main.js:888').length,0)
+  assert.equal(frames([...sample,{path:'alt/main.js',text:'a'}],'main.js:1').length,0)
+})
+test('repository boundaries survive duplicate names and dynamic API path syntax',()=>{
+  const repo={files:sample,name:'project'}
+  const hits=crossHits(repo,repo,'parse')
+  assert.match(hits[0].file.path,/^A\//)
+  assert.match(hits[1].file.path,/^B\//)
+  const urls=contracts([{path:'api.py',text:'@app.get("/api/items/{id}")'}])
+  assert.equal(urls.get('/api/items/:id').line,1)
+})
+test('large mode reads 3000 files, honors byte budget and cancellation',async()=>{
+  const files=Array.from({length:3000},(_,i)=>({name:i+'.ts',size:16,text:async()=>'const id='+i}))
+  const progress=[]
+  const repo=await folder(files,{large:true,progress:n=>progress.push(n)})
+  assert.equal(repo.files.length,3000)
+  assert.equal(progress.at(-1),3000)
+  await assert.rejects(folder([...files,{name:'extra.ts',size:16}],{large:true}),/3,000/)
+  await assert.rejects(folder(files,{large:true,signal:AbortSignal.abort()}),/abort/i)
+  assert.equal((await folder([new File(['x'.repeat(524288)],'file.js')],{large:true})).files.length,1)
+  await assert.rejects(folder(Array.from({length:97},(_,i)=>({name:i+'.py',size:524288})),{large:true}),/48 MiB/)
+})
+test('Ollama is loopback only with no credentials and only selected content',async t=>{
+  const mock=t.mock.method(globalThis,'fetch',async()=>Response.json({message:{content:'Look here [1]'}}))
+  const answer=await localAnswer('example','question',[{file:sample[0],line:1,snippet:'single excerpt'}])
+  assert.equal(answer.sources[0].id,1)
+  const [url,opts]=mock.mock.calls[0].arguments
+  assert.equal(url,'http://127.0.0.1:11434/api/chat')
+  assert.equal(opts.credentials,'omit')
+  assert.doesNotMatch(opts.body,/start\(\)/)
+})
+
+import {recheck} from './src/insights.js'
+test('saved evidence distinguishes changed, shifted, repeated and missing anchors',()=>{
+  const file={path:'a.js',text:'before\nchecked\nafter'}
+  const check=text=>recheck([{file,line:2}],[{path:file.path,text}])[0]
+  assert.equal(check(file.text).status,'Same context')
+  assert.equal(check('prefix\n'+file.text).line,3)
+  assert.equal(check('prefix\n'+file.text+'\n'+file.text).status,'Ambiguous')
+  assert.equal(check('replacement').status,'Changed')
+  assert.equal(recheck([{file,line:2}],[])[0].status,'Outside current index')
+})
+test('assistant guides users across DevIntel and explains current workspace state',()=>{
+  const context={page:'Studio',tool:'Learn',files:321,languages:4,saved:2,selected:3,checked:1,skipped:0}
+  assert.match(quickHelp('how many files?',null,context).answer,/321/)
+  assert.equal(quickHelp('where do I practice interview questions?').action,'Interview')
+  assert.equal(quickHelp('how do I compare two repositories?').action,'Connect')
+  assert.equal(quickHelp('how do I use this page?',null,context).action,'Learn')
+  assert.equal(quickHelp('How do I generate documentation?').action,'Docs')
+  assert.equal(quickHelp('how can I check stale references?').action,'Handoff')
+  assert.equal(quickHelp('What is Ollama?').action,'Gemini key')
+  assert.equal(quickHelp('what does DevIntel do?').topic,'overview')
+  assert.equal(quickHelp('show me more',null,context,'risk').action,'Risk')
+})
+test('hosted AI chat excludes filenames, unrelated provider conversations and source text',async t=>{
+  globalThis.window={sessionStorage:{getItem:()=>crypto.randomUUID(),setItem:()=>{}}}
+  t.after(()=>{delete globalThis.window})
+  const mock=t.mock.method(globalThis,'fetch',async()=>Response.json({answer:'Try Learn.'}))
+  const a=await askSupport({question:'How do I learn?',page:'Studio',history:[
+    {mode:'ai',provider:'Claude',question:'isolated',answer:'provider-only'}],
+    provider:'OpenAI',key:'stub-private-key',model:'test-model',hosted:true,
+    context:{files:24,tool:'Learn',path:'sensitive.py',text:'sensitive content'}})
+  const [url,opts]=mock.mock.calls[0].arguments
+  assert.equal(a,'Try Learn.')
+  assert.equal(url,'/api/assistant')
+  assert.match(opts.body,/Learn/)
+  assert.doesNotMatch(opts.body,/sensitive.py|sensitive content|stub-private-key|provider-only/)
+  assert.ok(JSON.parse(opts.body).guide.length<20000)
+})

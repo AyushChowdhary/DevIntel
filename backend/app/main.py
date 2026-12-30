@@ -97,7 +97,17 @@ class Excerpt(BaseModel):
     content: str = Field(min_length=1, max_length=1500)
 
 
+class Assistant(Form):
+    provider: str = Field(pattern="^(Gemini|OpenAI|Claude)$")
+    model: str = Field(default="", max_length=100, pattern=r"^[a-zA-Z0-9_.-]*$")
+    guide: str = Field(min_length=1, max_length=20000)
+    context: str = Field(max_length=800)
+    conversation: str = Field(min_length=1, max_length=12000)
+
+
 class Selected(Question):
+    provider: str = Field(default="Gemini", pattern="^(Gemini|OpenAI|Claude)$")
+    model: str = Field(default="", max_length=100, pattern=r"^[a-zA-Z0-9_.-]*$")
     mode: str = Field(pattern="^(Ask|Debug|Review)$")
     sources: list[Excerpt] = Field(min_length=1, max_length=5)
 
@@ -114,7 +124,7 @@ async def session(value: str = Header(alias="X-DevIntel-Session-ID")):
 
 async def key(value: str = Header(alias="X-Gemini-API-Key")):
     if not 10 <= len(value) <= 256 or not all(32 < ord(c) < 127 for c in value):
-        raise HTTPException(400, "Check your Gemini key.")
+        raise HTTPException(400, "Check your model API key.")
     return value
 
 
@@ -275,7 +285,7 @@ def create_app(path=None, transport=None, static=None):
         docs, revision, partial = await evidence(app.state.rt, owner, data.q)
         return {"sources": docs, "snapshot": revision, "partial": partial}
 
-    async def run(owner, api_key, operation, question, save, sources=None):
+    async def run(owner, api_key, operation, question, save, sources=None, provider="Gemini", model=""):
         rt = app.state.rt
         started = monotonic()
         rid = uuid4().hex
@@ -289,7 +299,7 @@ def create_app(path=None, transport=None, static=None):
             if sources:
                 async with rt.slot(rt.provider):
                     result = await llm.generate(
-                        rt.client, api_key, operation + " — " + question, sources
+                        rt.client, api_key, operation + " — " + question, sources, provider, model
                     )
             else:
                 result = {
@@ -333,10 +343,19 @@ def create_app(path=None, transport=None, static=None):
             owner, api_key, "Debug", data.error + "\n" + data.code, data.save
         )
 
+    @app.post("/api/assistant")
+    async def assistant(data: Assistant, owner=Depends(admission), api_key=Depends(key)):
+        prompt = json_dumps({"product_guide":data.guide,"current_screen":data.context,
+                             "conversation":data.conversation},ensure_ascii=False)
+        rt = app.state.rt
+        async with rt.slot(rt.provider):
+            return await llm.generate(rt.client, api_key, prompt, [], data.provider,
+                                      data.model, support=True)
+
     @app.post("/api/answer")
     async def selected(data: Selected, owner=Depends(admission), api_key=Depends(key)):
         docs = [dict(id=i, **d.model_dump()) for i, d in enumerate(data.sources, 1)]
-        return await run(owner, api_key, data.mode, data.q, data.save, docs)
+        return await run(owner, api_key, data.mode, data.q, data.save, docs, data.provider, data.model)
 
     @app.get("/api/history")
     async def history(

@@ -41,48 +41,59 @@ export function supported(path) {
     !/(^|\/)(\.|node_modules\/|backend\/web\/|build\/|dist\/|vendor\/|coverage\/|venv\/|__pycache__\/)|\.min\.|(secret|credential|private[_-]?key|service[_-]?account)|(?:^|\/)(?:package-lock|npm-shrinkwrap|composer\.lock|google-services)\.json$|\.env\./i.test(path)
 }
 
-async function collect(name, entries, read, extra = {}) {
+async function collect(name, entries, read, extra = {}, options = {}) {
+  const {large=false, signal, progress} = options
+  const maxBytes = large ? 512*1024 : MAX_BYTES
+  const maxCount = large ? 3000 : MAX_FILES
+  const maxTotal = large ? 48*1024*1024 : MAX_TOTAL
   if (extra.truncated) throw Error('GitHub returned an incomplete tree. Open a local subfolder instead.')
   const eligible = entries.filter(f=>supported(f.path))
   if (!eligible.length) throw Error('No supported source paths found. Check the path, file type and excluded folders.')
-  const oversized = eligible.filter(f=>f.size>MAX_BYTES).length
-  const queue = eligible.filter(f=>!(f.size>MAX_BYTES) && f.size!==0)
-  if (queue.length>MAX_FILES || queue.reduce((n,f)=>n+(f.size||0),0)>MAX_TOTAL)
-    throw Error('Over 400 eligible files or 16 MiB total. Choose a smaller subfolder or select individual files.')
+  const oversized = eligible.filter(f=>f.size>maxBytes).length
+  const queue = eligible.filter(f=>!(f.size>maxBytes) && f.size!==0)
+  if (queue.length>maxCount || queue.reduce((n,f)=>n+(f.size||0),0)>maxTotal)
+    throw Error(large ? 'Over 3,000 eligible files or 48 MiB. Choose a smaller subfolder.' : 'Over 400 eligible files or 16 MiB total. Enable Large project or choose a subfolder.')
   if (new Set(queue.map(f=>f.path)).size!==queue.length)
     throw Error('Duplicate filenames. Open the parent folder to preserve separate paths.')
   const files = [], skippedFiles = []
-  let total = 0
+  let total = 0, finished = 0
+  const count = queue.length
   async function worker() {
     while (queue.length) {
+      signal?.throwIfAborted()
       const entry = queue.shift()
       try {
         const text = await read(entry)
         if (!text.trim()) continue
         const bytes = new TextEncoder().encode(text).length
-        if (bytes>MAX_BYTES || text.includes('\0')) {
+        if (bytes>maxBytes || text.includes('\0')) {
           skippedFiles.push(entry.path)
           continue
         }
         total += bytes
+        if(total>maxTotal) return
         files.push({path:entry.path,text})
       } catch {
         skippedFiles.push(entry.path)
+      } finally {
+        finished++
+        if(finished%10===0 || finished===count) progress?.(finished,count)
       }
     }
   }
   await Promise.all(Array.from({length:6},worker))
-  if (total>MAX_TOTAL) throw Error('Over 16 MiB total. Choose a smaller subfolder.')
+  signal?.throwIfAborted()
+  if (total>maxTotal) throw Error('Project is too large. Choose a smaller subfolder.')
   if (!files.length) {
     if (skippedFiles.length) throw Error('Cannot read '+skippedFiles[0]+'. Check for binary data or GitHub rate limits, then retry or select files locally.')
-    if (oversized) throw Error('No non-empty supported files within 128 KiB (131,072 bytes) each.')
+    if (oversized) throw Error(large?'No non-empty supported files within 512 KiB each.':'No non-empty supported files within 128 KiB (131,072 bytes) each. Try Large project.')
     throw Error('The selected source files are empty.')
   }
   files.sort((a,b)=>a.path.localeCompare(b.path))
-  return {name,files,skipped:oversized+skippedFiles.length,oversized,skippedFiles,...extra}
+  return {name,files,large,skipped:oversized+skippedFiles.length,oversized,skippedFiles,...extra}
 }
 
-export async function folder(input) {
+export async function folder(input,options={}) {
   const entries = Array.from(input,file=>{
     const relative = file.webkitRelativePath || ''
     const path = relative.includes('/') ? relative.slice(relative.indexOf('/')+1) : file.name || relative
@@ -90,10 +101,11 @@ export async function folder(input) {
   })
   if (!entries.length) throw Error('Choose at least one source file.')
   const root = input[0].webkitRelativePath?.split('/')[0]
-  return collect(root || (entries.length===1 ? entries[0].path : 'Local files'), entries,e=>e.file.text())
+  return collect(root || (entries.length===1 ? entries[0].path : 'Local files'), entries,e=>e.file.text(),{},options)
 }
 
-export async function github(url, ref = '', scope = '') {
+export async function github(url, ref = '', scope = '', options={}) {
+  const timed = ms => options.signal ? AbortSignal.any([options.signal,AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms)
   let link
   try { link = new URL(url.trim()) } catch { throw Error('Use https://github.com/owner/repository') }
   const [owner,project,route,revision,...parts] = link.pathname.replace(/\/+$/,'').slice(1).split('/').map(decodeURIComponent)
@@ -109,7 +121,7 @@ export async function github(url, ref = '', scope = '') {
   scope = (scope.trim() || parts.join('/')).replace(/^\/+|\/+$/g,'')
   if (['.', '..'].includes(ref)) throw Error('Invalid revision')
   const head = await fetch(api + '/commits/' + encodeURIComponent(ref), {
-    signal: AbortSignal.timeout(20000), cache:'no-store',
+    signal: timed(20000), cache:'no-store',
   });
   if (!head.ok)
     throw Error(
@@ -117,7 +129,7 @@ export async function github(url, ref = '', scope = '') {
     );
   const { sha } = await head.json();
   const res = await fetch(api + '/git/trees/' + sha + '?recursive=1', {
-    signal: AbortSignal.timeout(20000),
+    signal: timed(20000),
   });
   if (!res.ok)
     throw Error(
@@ -132,7 +144,7 @@ export async function github(url, ref = '', scope = '') {
     if (folders.length>12) throw Error('Deep path in a large project. Open the folder locally.')
     let current = sha
     for (const [i,part] of folders.entries()) {
-      const level = await fetch(api+'/git/trees/'+current,{signal:AbortSignal.timeout(15000)})
+      const level = await fetch(api+'/git/trees/'+current,{signal:timed(15000)})
       if (!level.ok) throw Error('Cannot load this GitHub path. Check the path or GitHub rate limit.')
       const entry = (await level.json()).tree.find(e=>e.path===part)
       if (!entry || (entry.type!=='tree' && i!==folders.length-1)) throw Error('GitHub path not found.')
@@ -142,7 +154,7 @@ export async function github(url, ref = '', scope = '') {
         tree = [{...entry,path:scope}]
         truncated = false
       } else if (entry.type==='tree') {
-        const subtree = await fetch(api+'/git/trees/'+current+'?recursive=1',{signal:AbortSignal.timeout(20000)})
+        const subtree = await fetch(api+'/git/trees/'+current+'?recursive=1',{signal:timed(20000)})
         if (!subtree.ok) throw Error('Cannot read this folder. Check the GitHub rate limit.')
         const nested = await subtree.json()
         tree = nested.tree.map(e=>({...e,path:scope+'/'+e.path}))
@@ -159,24 +171,24 @@ export async function github(url, ref = '', scope = '') {
       const raw = 'https://raw.githubusercontent.com/' + name + '/' + sha + '/' + path;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          const source = await fetch(raw, {signal: AbortSignal.timeout(10000)});
+          const source = await fetch(raw, {signal: timed(10000)});
           if (source.ok) return await source.text();
           if (source.status === 429) break;
         } catch {
-          if (attempt) break;
+          if (attempt || options.signal?.aborted) break;
         }
       }
       // Allow a bounded number of GitHub API retries if the raw CDN is unavailable.
       if (fallbacks>0 && /^[a-f0-9]{40}$/i.test(f.sha)) {
         fallbacks--
         const blob = await fetch(api+'/git/blobs/'+f.sha,{
-          headers:{Accept:'application/vnd.github.raw+json'},signal:AbortSignal.timeout(12000)
+          headers:{Accept:'application/vnd.github.raw+json'},signal:timed(12000)
         })
         if(blob.ok) return await blob.text()
       }
       throw Error('Source unavailable');
     },
-    { url, truncated, sha, ref, scope }
+    { url, truncated, sha, ref, scope }, options
   );
 }
 

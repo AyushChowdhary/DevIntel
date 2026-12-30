@@ -57,3 +57,9 @@
   .help-entry textarea {height:31px}
   .help-scroll {padding:6px 14px}
 }
+.help-follow{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.help-follow button{font-size:12px;text-align:left;padding:9px 11px;border:1px solid var(--line);border-radius:14px}
+.help-scroll .help-turn .help-action{white-space:normal;text-align:left}
+@media(min-width:681px) and (min-height:650px){
+  #help-panel{height:min(610px,calc(100dvh - 116px));width:min(408px,calc(100vw - 44px))}
+}

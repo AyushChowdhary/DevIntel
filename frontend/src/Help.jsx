@@ -10,7 +10,7 @@ function Bot() {
   </svg>
 }
 
-export default function Help({page, apiKey, partial, issue, modal, navigate}) {
+export default function Help({page, apiKey, provider, model, context, partial, issue, modal, navigate}) {
   const [open,setOpen] = useState(false)
   const [mode,setMode] = useState('guide')
   const [draft,setDraft] = useState('')
@@ -22,6 +22,15 @@ export default function Help({page, apiKey, partial, issue, modal, navigate}) {
   const log = useRef(null)
   const controller = useRef(null)
   const ai = mode==='ai'
+  const connected=!!apiKey||provider==='Ollama'
+  const screen=page==='Studio'?context.tool:page
+  const suggestions=suggest(page,partial,issue,context)
+  function actionName(action){
+    if(action==='Gemini key')return 'AI model'
+    if(action==='Workspaces')return 'Workspaces'
+    if(!context.files)return 'Start an import'
+    return action
+  }
 
   useEffect(()=>()=>{
     controller.current?.abort()
@@ -73,27 +82,29 @@ export default function Help({page, apiKey, partial, issue, modal, navigate}) {
     const question=raw.trim()
     if(!question || pending) return
     if(containsCredential(question,apiKey)){
-      setWarning('That looks like a credential. Remove it and use the Gemini key field for setup.')
+      setWarning('That looks like a credential. Remove it and use the AI model settings for setup.')
       return
     }
-    if(ai && !apiKey) { navigate('Gemini key'); return }
+    if(ai && !connected) { navigate('Gemini key'); return }
     setWarning('')
     if(!topic) setDraft('')
-    const item={question,mode}
+    const local=quickHelp(question,topic,context,messages.at(-1)?.topic)
+    const item={question,mode,provider,topic:local.topic}
     const append=extra=>setMessages([...messages.slice(-19),{...item,...extra}])
-    if(!ai) { append(quickHelp(question,topic)); return }
+    if(!ai) { append(local); return }
     const request=new AbortController()
     controller.current=request
     const timeout=setTimeout(()=>request.abort(),45000)
     setPending(true)
     append({})
     try {
-      const answer=await askSupport({question,page,history:messages,key:apiKey,signal:request.signal})
-      if(controller.current===request) append({answer})
+      const answer=await askSupport({question,page,context,provider,model,history:messages,key:apiKey,signal:request.signal})
+      if(controller.current===request) append({answer,action:local.action})
     } catch(e) {
-      if(controller.current===request) append({error:true,answer:request.signal.aborted?
-        'The request timed out. Try again or use Quick help.':
-        e instanceof TypeError?'Connection failed. Try Quick help while offline.':e.message})
+      if(controller.current===request){
+        const reason=request.signal.aborted?'The request timed out.':e instanceof TypeError?'Connection failed.':e.message
+        append({error:true,answer:reason+(local.unmatched?' Try Quick help.':'\n\nFrom the local guide\n'+local.answer),action:local.action})
+      }
     } finally {
       clearTimeout(timeout)
       if(controller.current===request) {
@@ -117,34 +128,38 @@ export default function Help({page, apiKey, partial, issue, modal, navigate}) {
       </header>
       <div className="help-modes">
         <button aria-pressed={!ai} disabled={pending} onClick={()=>{setMode('guide');setWarning('')}}>Quick help</button>
-        <button aria-pressed={ai} disabled={pending} onClick={()=>{setMode('ai');setWarning('')}}>Gemini AI</button>
+        <button aria-pressed={ai} disabled={pending} onClick={()=>{setMode('ai');setWarning('')}}>{provider} AI</button>
       </div>
       <div className="help-scroll" ref={log}>
-        <div className="help-intro">How can I help with {page}?</div>
+        <div className="help-intro">{page==='Start'?'What would you like to do?':'Ask about '+screen}</div>
         {!messages.length && !ai && <div className="help-options">
-          {suggest(page,partial,issue).map(t=><button key={t.id} onClick={()=>send(t.question,t.id)}>{t.question}<span>↗</span></button>)}
+          {suggestions.map(t=><button key={t.id} onClick={()=>send(t.question,t.id)}>{t.question}<span>↗</span></button>)}
         </div>}
         <div role="log" aria-label="Help conversation" aria-live="polite">
           {messages.map((item,i)=><div key={i} className="help-turn">
             <div className="help-question">{item.question}</div>
-            <small>{item.mode==='ai'?'Gemini AI':'Quick help'}</small>
+            <small>{item.mode==='ai'?item.provider+' AI':'Quick help'}</small>
             <div>{item.answer || 'Thinking…'}</div>
-            {item.action && <button className="help-action" onClick={()=>jump(item.action)}>{item.action} →</button>}
+            {item.action && <button className="help-action" onClick={()=>jump(item.action)}>{actionName(item.action)} →</button>}
+            {item.unmatched && <button className="help-action" onClick={()=>{setMode('ai');setDraft(item.question);setWarning('')}}>Continue with AI →</button>}
           </div>)}
         </div>
+        {!!messages.length && !ai && <div className="help-follow">
+          {suggestions.filter(t=>t.id!==messages.at(-1).topic).slice(0,2).map(t=><button key={t.id} onClick={()=>send(t.question,t.id)}>{t.question}</button>)}
+        </div>}
       </div>
       <form onSubmit={e=>{e.preventDefault();send(draft)}}>
         <div className="help-note">{ai?
-          'Google receives this question, your page name and up to 3 recent AI exchanges. Keep secrets out of chat.':
+          provider+' gets your question, page, counts and up to 3 recent AI exchanges. No files attached.':
           'Built-in answers · Stays in this tab'}</div>
         {warning && <div role="alert">{warning}</div>}
-        {ai && !apiKey && <button type="button" className="help-action" onClick={()=>navigate('Gemini key')}>Connect Gemini key →</button>}
+        {ai && !connected && <button type="button" className="help-action" onClick={()=>navigate('Gemini key')}>Choose a model or connect a key →</button>}
         <div className="help-entry">
           <textarea rows="2" ref={box} maxLength={1200} value={draft} aria-label="Help question"
-            placeholder={ai?'Ask Gemini about DevIntel…':'Ask how to use DevIntel…'}
+            placeholder={ai?'Ask '+provider+' about DevIntel…':'Ask about any feature…'}
             onChange={e=>{setDraft(e.target.value);setWarning('')}}
             onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send(draft)}}}/>
-          <button type="submit" className="primary" disabled={pending||!draft.trim()||(ai&&!apiKey)} aria-label={ai?'Send to Gemini':'Get quick help'}>
+          <button type="submit" className="primary" disabled={pending||!draft.trim()||(ai&&!connected)} aria-label={ai?'Send to '+provider:'Get quick help'}>
             <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden><path d="M12 21V4M5 11l7-7 7 7" fill="none" stroke="currentColor" strokeWidth="2.2"/></svg>
           </button>
         </div>

@@ -1,4 +1,8 @@
-import {serverEnabled, selectedAnswer} from './server';
+import {library} from './library.js'
+import {ModelForm,SizeChoice,Shelf} from './Controls.jsx'
+const Studio = React.lazy(()=>import('./Studio.jsx'))
+const emptyProgress=()=>({notes:'',goal:'General',done:[],focus:'',checked:[]})
+import {serverEnabled, selectedAnswer, localAnswer} from './server';
 import Saved from './Saved';
 import Help from './Help.jsx';
 import {ThemeSwitch, Daybreak} from './Appearance';
@@ -12,6 +16,7 @@ import Start from './Start';
 import { folder, github, rank, ask, language } from './workspace';
 
 const paths = {
+  Studio:'M12 2 2 7l10 5 10-5-10-5ZM2 12l10 5 10-5M2 17l10 5 10-5',
   Changes:'M5 4v16M19 4v16M2 7l3-3 3 3M16 17l3 3 3-3M9 12h6',
   Impact:'M4 4h6v6H4zM14 14h6v6h-6zM7 10v7h7M14 7h6M17 4v6',
   Overview: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
@@ -84,6 +89,17 @@ export default function App() {
   const [page, go] = useState('Overview');
   const [modal, show] = useState('');
   const [key, setKey] = useState('');
+  const [provider,setProvider]=useState('Gemini')
+  const [model,setModel]=useState('')
+  const [large,setLarge]=useState(false)
+  const [labels,setLabels]=useState([])
+  const [notice,note]=useState('')
+  const [progress,setProgress]=useState(emptyProgress)
+  const [tool,setTool]=useState('Map')
+  const [cap,setCap]=useState(50)
+  const job=useRef(null)
+  const worker=useRef(null)
+  const latest=useRef(0)
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('');
   const [history, setHistory] = useState([]);
@@ -131,7 +147,39 @@ export default function App() {
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
   }, [modal]);
+  const update=patch=>setProgress(prev=>({...prev,...patch}))
+  async function refreshLabels(){
+    try {setLabels((await library('list')).sort((a,b)=>b.time-a.time))}
+    catch {note('Browser storage unavailable. Check private browsing settings.')}
+  }
+  useEffect(()=>{refreshLabels();return ()=>{worker.current?.terminate();job.current?.abort()}},[])
+  useEffect(()=>{setCap(50)},[page,filter,current?.id])
+  async function saveHere(){
+    note('Saving…')
+    try {
+      if (key && (progress.notes.includes(key)||history.some(h=>h.q.includes(key))||progress.checked.some(h=>h.question.includes(key))||files.some(f=>f.text.includes(key))))
+        throw Error('key')
+      await library('save',crypto.randomUUID(),{repo,history,...progress})
+      note('Saved on this device.');await refreshLabels()
+    }catch(e){note(e.message==='key'?'Remove the API key from your notes and searches.':'Could not save. Check available browser storage.')}
+  }
+  async function resume(id){
+    try{
+      const snapshot=await library('load',id)
+      const {repo,history,notes,goal,done,focus,checked}=snapshot
+      change(repo);setHistory(history);setProgress({notes,goal,done,focus,checked})
+      if(history.length){setCurrent(history[0]);setMode(history[0].mode);setQuery(history[0].q);go('Search')}
+    }catch{note('Could not open the selected workspace.')}
+  }
+  async function remove(id){
+    try{await library('delete',id);note('Snapshot deleted.');await refreshLabels()}
+    catch{note('Delete failed. Check browser storage.')}
+  }
+  function shelf(){note('');refreshLabels();show('Saved workspaces')}
   function change(next) {
+    worker.current?.terminate();worker.current=null;latest.current++
+    setTool('Map');setProgress(emptyProgress());setLarge(!!next.large)
+    setMode('Ask');open(null);setCap(50)
     advance(n=>n+1);
     setRepo(next);
     window.scrollTo(0,0);
@@ -144,29 +192,48 @@ export default function App() {
     show('');
     warn('');
   }
-  async function load(promise) {
-    wait('Reading source files…');
-    warn('');
-    try {
-      change(await promise);
-    } catch (e) {
-      warn(e.message);
-    } finally {
-      wait('');
-    }
+  async function load(read){
+    if(job.current || busy)return
+    const task=new AbortController()
+    job.current=task
+    wait('Reading source files…');warn('')
+    try{
+      const next=await read({large,signal:task.signal,progress:(n,count)=>wait('Reading '+n+' / '+count+' files…')})
+      if(!task.signal.aborted)change(next)
+    }catch(e){warn(task.signal.aborted?'Import cancelled.':e.message)}
+    finally{job.current=null;wait('')}
+  }
+  const sizeProps={large,onChange:setLarge,busy:job.current?busy:'',cancel:()=>job.current?.abort()}
+  function stage(action,q,matches){
+    if(busy)return
+    if(key && q.includes(key)){warn('Remove your API key first.');go('Overview');return}
+    latest.current++
+    const unique=new Map()
+    for(const hit of matches) if(!unique.has(hit.file.path))unique.set(hit.file.path,hit)
+    const hits=[...unique.values()]
+    const result={q:q.slice(0,2000),mode:action,hits,selected:hits.slice(0,5).map(h=>h.file.path),id:crypto.randomUUID()}
+    setHistory(h=>[result,...h].slice(0,25));setCurrent(result);setQuery(result.q);setMode(action)
+    go('Search');warn('');setCap(50)
+    input.current?.blur()
+    requestAnimationFrame(()=>document.querySelector('.results')?.scrollIntoView({block:'start'}))
   }
   function search(q) {
-    if (!q.trim()) return;
-    if (window.matchMedia('(max-width: 680px)').matches) {
-      input.current?.blur();
-      requestAnimationFrame(()=>document.querySelector('.results')?.scrollIntoView({block:'start'}));
+    if(!q.trim() || busy)return
+    if(key && q.includes(key)){warn('Remove your API key before searching.');return}
+    if(!repo.large || !window.Worker) return stage(mode,q,rank(files,q))
+    const id=++latest.current
+    const fresh=!worker.current
+    try{
+      if(fresh)worker.current=new Worker(new URL('./search.worker.js',import.meta.url),{type:'module'})
+    }catch{return stage(mode,q,rank(files,q))}
+    wait('Searching…')
+    worker.current.onmessage=({data})=>{
+      if(data.id!==latest.current)return
+      const byPath=new Map(files.map(f=>[f.path,f]))
+      wait('');stage(mode,q,data.items.map(({path,...h})=>({...h,file:byPath.get(path)})))
     }
-    const hits = rank(files, q);
-    const result = { q, mode, hits, selected: hits.slice(0,5).map(h=>h.file.path), id: crypto.randomUUID() };
-    setHistory(h => [result, ...h].slice(0, 25));
-    setCurrent(result);
-    go('Search');
-    warn('');
+    worker.current.onerror=()=>{worker.current?.terminate();worker.current=null;wait('');warn('Background search failed. Try a smaller scope.')}
+    worker.current.postMessage({id,query:q,files:fresh?files:undefined})
   }
   function toggle(path) {
     const selected = current.selected.includes(path)
@@ -176,7 +243,7 @@ export default function App() {
     setHistory(items=>items.map(h=>h.id===next.id?next:h));
   }
   async function generate() {
-    if (!key) {
+    if (!key && provider!=='Ollama') {
       show('Gemini key');
       return;
     }
@@ -184,10 +251,10 @@ export default function App() {
     warn('');
     try {
       const hits = current.hits.filter(h=>current.selected.includes(h.file.path));
-      const result = serverEnabled
-        ? await selectedAnswer(key,current,hits,save)
+      const result = provider==='Ollama' ? await localAnswer(model,current.mode+' — '+current.q,hits) : serverEnabled
+        ? await selectedAnswer(key,current,hits,save,provider,model)
         : {answer:await ask(key,current.mode+' — '+current.q,hits)};
-      const updated = { ...current, used:hits.map(h=>h.file.path), ...result };
+      const updated = { ...current, provider,model, used:hits.map(h=>h.file.path), ...result };
       setHistory(h => h.map(item => (item.id === updated.id ? updated : item)));
       setCurrent(c => (c?.id === updated.id ? updated : c));
     } catch (e) {
@@ -226,7 +293,7 @@ export default function App() {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
   const close = () => {
-    if (!busy) {
+    if (!job.current) {
       show('');
       warn('');
     }
@@ -243,7 +310,7 @@ export default function App() {
         </strong>
 
         {files.length>0 && <nav aria-label="Workspace">
-          {['Overview', 'Files', 'Impact', 'Changes', 'History'].map(name => (
+          {['Overview', 'Files', 'Studio', 'Impact', 'Changes', 'History'].map(name => (
             <button
               key={name}
               aria-current={(page === 'Search' ? 'Overview' : page) === name ? 'page' : undefined}
@@ -258,9 +325,9 @@ export default function App() {
         <div className="bottom">
           <ThemeSwitch/>
 
-          <button className="key-control" aria-label={key ? 'Manage key' : 'Gemini key'} onClick={() => show('Gemini key')}>
+          <button className="key-control" aria-label={'AI model · '+provider} disabled={!!busy} onClick={() => show('Gemini key')}>
             <Icon name="Key" />
-            <span>{key ? 'Manage key' : 'Gemini key'}</span>
+            <span>{provider}</span>
 
           </button>
           {files.length>0 && <button
@@ -286,7 +353,7 @@ export default function App() {
                 webkitdirectory=""
                 multiple
                 onChange={e => {
-                  if (e.target.files.length) load(folder(e.target.files));
+                  if (e.target.files.length) load(opts=>folder(e.target.files,opts));
                   e.target.value = '';
                 }}
               />
@@ -294,11 +361,11 @@ export default function App() {
           onChange={e=>{
             const selected = Array.from(e.target.files)
             e.target.value = ''
-            if (selected.length) load(folder(selected))
+            if (selected.length) load(opts=>folder(selected,opts))
           }}/>
         <article>
-          {!files.length ? <Start busy={busy} error={error} input={input}
-            loadURL={(url,ref,scope)=>load(github(url,ref,scope))}
+          {!files.length ? <Start sizeProps={sizeProps} shelf={shelf} count={labels.length} busy={busy} error={error} input={input}
+            loadURL={(url,ref,scope)=>load(opts=>github(url,ref,scope,opts))}
             chooseFiles={()=>filePicker.current.click()} chooseFolder={()=>picker.current.click()}/> : <>
           <section className="identity">
           <Terrain name={repo.name}/>
@@ -318,15 +385,27 @@ export default function App() {
           </div>
           {repo.sha && <div className="revision">
             <a target="_blank" rel="noreferrer" href={'https://github.com/'+repo.name+'/tree/'+repo.sha}>{repo.ref} / {repo.sha.slice(0,8)} {repo.scope}</a>
-            <button disabled={!!busy} onClick={()=>{show('Add repository');load(github(repo.url,repo.ref,repo.scope))}}>Refresh index</button>
+            <button disabled={!!busy} onClick={()=>{show('Add repository');load(opts=>github(repo.url,repo.ref,repo.scope,opts))}}>Refresh index</button>
           </div>}
           </section>
+          {busy && !modal && <p role="status">{busy}</p>}
+          <div className="studio-actions">
+            {page==='Studio' ? <strong>Project studio</strong> : <>
+              <button disabled={!!busy} onClick={()=>{setTool('Map');go('Studio')}}><Icon name="Studio"/>Explore studio</button>
+              <button disabled={!!busy} onClick={()=>{setTool('Learn');go('Studio')}}>Learning path</button>
+            </>}
+            <button disabled={!!busy} onClick={shelf}>Workspaces · {labels.length}</button>
+          </div>
+          {page==='Studio' && <React.Suspense fallback={<p>Preparing studio…</p>}>
+            <Studio repo={repo} view={view} stage={stage} labels={labels} progress={progress} update={update}
+              save={shelf} busy={!!busy} tool={tool} setTool={setTool}/>
+          </React.Suspense>}
           <div hidden={page!=='Changes'}><Changes key={generation} repo={repo} view={view}/></div>
           {page==='Impact' && <Impact files={files} view={view}/>}
           {(repo.skipped > 0 || repo.truncated) && (
             <details className="import-warning">
               <summary>Partial index · {repo.oversized} oversized · {repo.skippedFiles.length} unreadable</summary>
-              <p>Files above 128 KiB are excluded. For failed downloads, retry with Refresh index or open the files locally.</p>
+              <p>Files above {repo.large?'512':'128'} KiB are excluded. For failed downloads, retry with Refresh index or open the files locally.</p>
               {repo.skippedFiles.map(path=><p key={path}>{path}</p>)}
             </details>
           )}
@@ -380,7 +459,7 @@ export default function App() {
                       <button
                         className="primary send"
                         aria-label="Search code"
-                        disabled={!query.trim()}
+                        disabled={!!busy || !query.trim()}
                       >
                         <Icon name="Arrow" />
                       </button>
@@ -415,13 +494,13 @@ export default function App() {
                     onClick={generate}
                   >
                     <Icon name="AI" />
-                    {busy || current.mode + ' Gemini'}
+                    {busy || current.mode + ' ' + provider}
                   </button>
                 )}
               </header>
               <p>{current.q}</p>
               {serverEnabled && <>
-                <label className="context-choice"><input type="checkbox" checked={save}
+                <label hidden={provider==='Ollama'} className="context-choice"><input type="checkbox" checked={save}
                   disabled={!!busy} onChange={e=>setSave(e.target.checked)}/>
                   Save answers for this project for up to 7 days (server restarts may clear them)
                 </label>
@@ -432,7 +511,7 @@ export default function App() {
                 </button>)}
               </>}
               {current.answer && (
-                <div className="answer">
+                <div className="answer"><small>{current.provider || 'Gemini'} · {current.model || 'Default model'}</small>
                   <React.Suspense fallback={<p>Formatting answer…</p>}>
                   <Markdown
                     skipHtml
@@ -448,16 +527,16 @@ export default function App() {
                 <p>Try a filename, function name or a shorter keyword.</p>
               ) : (
                 <p>
-                  {current.selected.length}/5 excerpts selected. {serverEnabled ? 'The server forwards your question and checked excerpts to Gemini.' : 'Gemini receives only your prompt and checked excerpts.'}
+                  {current.selected.length}/5 excerpts selected. {provider==='Ollama'?'Sent to your local Ollama instance.':('Only send excerpts you trust to '+provider+'.')}
                   {current.used && <span>Last answer used {current.used.join(', ')}</span>}
                 </p>
               )}
-              {current.hits.map(({ file, line, snippet }, i) => (
+              {current.hits.slice(0,cap).map(({ file, line, snippet,origin }, i) => (
                 <div className="hit" key={file.path}>
                 <label className="context-choice"><input type="checkbox" aria-label={'Include '+file.path}
                   checked={current.selected.includes(file.path)}
                   disabled={!!busy || (current.selected.length===5 && !current.selected.includes(file.path))}
-                  onChange={()=>toggle(file.path)}/>Gemini</label>
+                  onChange={()=>toggle(file.path)}/>Use</label>
                 <details open={i === 0}>
                   <summary>
                     {file.path} · L{line}
@@ -469,9 +548,17 @@ export default function App() {
                   >
                     Open file
                   </button>
-                  {repo.sha && <a target="_blank" rel="noreferrer" href={permalink(repo,file.path,line)}>GitHub ↗</a>}
+                  <label className="review-mark">
+                    <input type="checkbox" checked={progress.checked.some(x=>x.id===current.id+':'+file.path)}
+                      onChange={e=>{
+                        const id=current.id+':'+file.path
+                        update({checked:e.target.checked?[...progress.checked,{id,file,line,question:current.q}]:progress.checked.filter(x=>x.id!==id)})
+                      }}/>Checked for handoff
+                  </label>
+                  {repo.sha && !origin && <a target="_blank" rel="noreferrer" href={permalink(repo,file.path,line)}>GitHub ↗</a>}
                 </details></div>
               ))}
+              {current.hits.length>cap && <button className="outline" onClick={()=>setCap(cap+50)}>More matches</button>}
             </section>
           )}
           {['Files', 'Overview'].includes(page) && (
@@ -494,7 +581,7 @@ export default function App() {
                   />
                 )}
                 {page==='Files' && <Find files={visible} view={view}/>}
-                {(page === 'Files' ? visible : files.slice(0, 5)).map(file => (
+                {(page === 'Files' ? visible.slice(0,cap) : files.slice(0, 5)).map(file => (
                   <button
                     className="row"
                     key={file.path}
@@ -505,6 +592,7 @@ export default function App() {
                     <label>{file.text.split('\n').length} lines</label>
                   </button>
                 ))}
+                {page==='Files' && visible.length>cap && <button className="outline" onClick={()=>setCap(cap+50)}>More files · {visible.length-cap} left</button>}
                 {page === 'Files' && !visible.length && (
                   <p>No paths match this filter.</p>
                 )}
@@ -569,13 +657,20 @@ export default function App() {
           </>}
         </article>
       </main>
-      <Help page={page} apiKey={key} modal={modal}
+      <Help page={files.length?page:'Start'} apiKey={key} provider={provider} model={model} modal={modal}
+        context={{page:files.length?page:'Start',files:files.length,languages:languages.length,
+          selected:current?.selected.length||0,checked:progress.checked.length,saved:labels.length,
+          tool:page==='Studio'?tool:undefined,skipped:repo.skipped||0,large}}
         partial={repo.skipped > 0 || repo.truncated}
         issue={error ? (files.length?'key':'failed') : page==='Search' && !current?.hits.length ? 'search' : null}
         navigate={target=>{
+          if(target==='Workspaces'){shelf();return}
           if (!files.length && target!=='Gemini key') {
             input.current?.focus();
             return;
+          }
+          if(['Map','Learn','Connect','Interview','Docs','Risk','Handoff','Debug'].includes(target)){
+            setTool(target);go('Studio');window.scrollTo(0,0);return
           }
           if (target==='Gemini key' || target==='Add repository') {
             warn('');
@@ -587,16 +682,17 @@ export default function App() {
         }}/>
       {modal && (
         <Modal
-          title={modal === 'Source' ? source.file.path : modal}
+          title={modal === 'Source' ? source.file.path : modal==='Gemini key'?'AI model':modal}
           close={close}
         >
           {modal === 'Add repository' && (
             <>
+              <SizeChoice {...sizeProps}/>
               <form
                 onSubmit={e => {
                   e.preventDefault();
                   const {url,ref,scope} = e.target.elements;
-                  load(github(url.value,ref.value,scope.value));
+                  load(opts=>github(url.value,ref.value,scope.value,opts));
                 }}
               >
                 <p>Public GitHub URL</p>
@@ -621,7 +717,7 @@ export default function App() {
               </button>
               <button className="outline" disabled={!!busy} onClick={()=>filePicker.current.click()}>Open files</button>
               <p>
-                Reads up to 400 supported files, 128 KiB each, 16 MiB total. Local search stays in
+                {large?'Large project mode.':'Reads up to 400 supported files, 128 KiB each, 16 MiB total.'} Local search stays in
                 this tab. Switching clears history.
               </p>
               {busy && <p role="status">{busy}</p>}
@@ -629,42 +725,9 @@ export default function App() {
               {error && <p>Check the GitHub URL, branch and path. For private projects or rate limits, try Open local folder.</p>}
             </>
           )}
-          {modal === 'Gemini key' && (
-            <form
-              onSubmit={e => {
-                e.preventDefault();
-                setKey(e.target.elements.token.value.trim());
-                close();
-              }}
-            >
-              <p>
-                Your key stays in memory until reload. {serverEnabled
-                  ? 'Repository questions, checked snippets and your key pass through this server to Google. Help AI calls Google directly.'
-                  : 'AI requests go directly to Google.'} Review excerpts for sensitive data first.
-              </p>
-              <input
-                aria-label="Gemini API key"
-                name="token"
-                type="password"
-                autoComplete="off"
-                placeholder="Paste your Gemini API key"
-                required
-                minLength={10}
-              />
-              <button className="primary">Use key for this session</button>
-              {key && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setKey('');
-                    close();
-                  }}
-                >
-                  Remove key
-                </button>
-              )}
-            </form>
-          )}
+          {modal==='Saved workspaces' && <Shelf labels={labels} resume={resume} remove={remove} save={saveHere} hasProject={!!files.length} notice={notice}/>}
+          {modal==='Gemini key' && <ModelForm provider={provider} model={model} hasKey={!!key}
+            configure={(p,m,k)=>{setProvider(p);setModel(m);setKey(k);setSave(false);close()}}/>}
           {modal === 'Source' && (
             <>
             <label className="wrap-option">

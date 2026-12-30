@@ -46,11 +46,11 @@ export default function Changes({repo,view}) {
   return <section className="panel changes">
     <h2>Review changes</h2>
     <p>Compare an earlier snapshot with your current index. Start with the files that affect the most callers. A new comparison resets the checklist.</p>
-    {repo.sha ? <form className="review-tools" onSubmit={e=>{e.preventDefault();if(ref.trim()&&!busy)load(github(repo.url,ref,repo.scope))}}>
+    {repo.sha ? <form className="review-tools" onSubmit={e=>{e.preventDefault();if(ref.trim()&&!busy)load(github(repo.url,ref,repo.scope,{large:repo.large}))}}>
       <input aria-label="Base revision" placeholder="Earlier commit, tag or branch" value={ref} onChange={e=>set(e.target.value)}/>
       <button className="primary" disabled={busy||!ref.trim()}>Compare</button>
     </form> : <label>Choose an earlier local folder<input aria-label="Earlier local folder" type="file" webkitdirectory="" multiple disabled={busy}
-      onChange={e=>{if(e.target.files.length)load(folder([...e.target.files]));e.target.value=''}}/></label>}
+      onChange={e=>{if(e.target.files.length)load(folder([...e.target.files],{large:repo.large}));e.target.value=''}}/></label>}
     {busy && <p role="status">Reading earlier snapshot…</p>}
     {error && <p role="alert">{error}</p>}
     {base && <>

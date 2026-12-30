@@ -246,3 +246,15 @@ dialog:has(.source) header{margin-bottom:0}
   .help-dock:not(:has(#help-panel)){position:absolute}
   body:has(textarea:focus,input:focus) aside nav{display:none}
 }
+@media(max-width:680px){
+ body aside nav{grid-template-columns:repeat(6,minmax(0,1fr))}
+ body aside nav button{font-size:clamp(9px,2.8vw,12px)}
+}
+@media(min-width:1001px) and (max-width:1320px){
+ body aside{gap:1.4vw;padding-inline:2%}
+ body aside nav button{padding-inline:7px}
+ body aside nav svg{display:none}
+}
+.start .resume{margin:10px auto;min-height:44px}
+.start .size-choice input[type=checkbox]{height:18px;width:18px;flex:none}
+.context-choice[hidden]{display:none}

@@ -1,9 +1,10 @@
+import {SizeChoice} from './Controls.jsx'
 import React from 'react'
 import Terrain from './Terrain'
 import {Daybreak} from './Appearance'
 import './start.css'
 
-export default function Start({busy,error,loadURL,chooseFolder,chooseFiles,input}) {
+export default function Start({sizeProps,shelf,count,busy,error,loadURL,chooseFolder,chooseFiles,input}) {
   return <section className="start">
     <div className="identity">
       <Terrain name="DevIntel"/>
@@ -30,6 +31,7 @@ export default function Start({busy,error,loadURL,chooseFolder,chooseFiles,input
           <input name="scope" autoCapitalize="none" autoCorrect="off" aria-label="Subfolder" placeholder="Subfolder (optional)" maxLength={300}/>
         </div>
       </details>
+      <SizeChoice {...sizeProps}/>
       {error && <p role="alert">{error}</p>}
       {busy && <p role="status">{busy}</p>}
     </form>
@@ -41,6 +43,7 @@ export default function Start({busy,error,loadURL,chooseFolder,chooseFiles,input
       <button className="outline" onClick={chooseFiles} disabled={!!busy}>Open files</button>
       <p>Local search stays in this tab. AI is optional.</p>
     </div>
-    <p className="bounds">Up to 400 supported files, 128 KiB (131,072 bytes) each, 16 MiB total. GitHub file and folder links also work. <a className="link" href="/guide.html" target="_blank" rel="noreferrer">Code review guide ↗</a></p>
+    <button className="link resume" disabled={!!busy} onClick={shelf}>Saved workspaces · {count} ↗</button>
+    <p className="bounds">{!sizeProps.large && 'Up to 400 supported files, 128 KiB (131,072 bytes) each, 16 MiB total.'} GitHub file and folder links also work. <a className="link" href="/guide.html" target="_blank" rel="noreferrer">Code review guide ↗</a></p>
   </section>
 }

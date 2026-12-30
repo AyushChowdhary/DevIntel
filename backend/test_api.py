@@ -57,6 +57,20 @@ class API(unittest.IsolatedAsyncioTestCase):
     async def post(self, **extra):
         return await self.client.post("/api/answer", json={**self.data, **extra})
 
+    async def test_help_is_separate_from_code_answers(self):
+        self.reply = "Open Studio and choose Learn."
+        data = dict(provider="Gemini", guide="Studio includes Learn", context="Overview",
+                    conversation="user: Where can I start learning?")
+        result = await self.client.post("/api/assistant", json=data)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["answer"], self.reply)
+        self.assertEqual((await self.client.get("/api/history")).json(), [])
+        invalid = await self.client.post("/api/assistant", json=dict(data, provider="Other"))
+        self.assertEqual(invalid.status_code, 422)
+        invalid = await self.client.post("/api/assistant", json=data, headers={"X-Gemini-API-Key": ""})
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(self.calls, 1)
+
     async def test_private_by_default(self):
         r = await self.post()
         self.assertEqual(r.status_code, 200)
@@ -159,6 +173,34 @@ class API(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(docs[1]["line"], 43)
         self.assertEqual(docs[-1]["end"], 56)
         self.assertTrue(all(len(d["content"]) <= 1400 for d in docs))
+
+
+class ModelRoutes(unittest.IsolatedAsyncioTestCase):
+    async def test_provider_selection(self):
+        from app.services import llm
+        docs = [dict(id=1, file="main.py", line=1, content="code")]
+        async def fake(req):
+            self.assertNotIn(b"provider-key",req.content)
+            if req.url.host == "api.openai.com":
+                self.assertEqual(req.headers["Authorization"], "Bearer provider-key")
+                self.assertFalse(json.loads(req.content)["store"])
+                return httpx.Response(200,json={"output":[{"type":"message","content":[{"type":"output_text","text":"Evidence [1]"}]}]})
+            self.assertEqual(req.url.host, "api.anthropic.com")
+            self.assertEqual(req.headers["x-api-key"],"provider-key")
+            return httpx.Response(200,json={"content":[{"type":"text","text":"Evidence [1]"}]})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(fake)) as client:
+            for provider in ["Claude","OpenAI"]:
+                result=await llm.generate(client,"provider-key","task",docs,provider)
+                self.assertEqual(result["cited"],[1])
+                self.assertNotIn("content",result["sources"][0])
+
+    def test_provider_allowlist(self):
+        from app.main import Selected
+        base=dict(mode="Ask",q="hello",sources=[dict(file="f",line=1,content="source")])
+        with self.assertRaises(ValueError):
+            Selected(**base,provider="Custom")
+        with self.assertRaises(ValueError):
+            Selected(**base,model="https://example.com")
 
 
 class ArchiveSizeTests(unittest.TestCase):

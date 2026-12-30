@@ -2,11 +2,17 @@
 
 [Open DevIntel](https://devintel1.onrender.com/) · [Code review guide](https://devintel1.onrender.com/guide.html)
 
-Use the start screen or **Add repository** to read a public GitHub URL or a local folder. Press Cmd/Ctrl + K to focus search. Try a symbol name or an architecture question. Open matches to inspect source lines. Ask, Debug and Review set the task for Gemini. Export session notes as Markdown from History before changing repositories or reloading.
+Use the start screen or **Add repository** to read a public GitHub URL or a local folder. Press Cmd/Ctrl + K to focus search. Try a symbol name or an architecture question. Open matches to inspect source lines. Ask, Debug and Review set the task for your selected model. Export session notes as Markdown from History before changing repositories or reloading.
+
+## Studio
+
+After indexing, follow imports in **Map**, pick a role in **Learn**, locate stack frames in **Debug**, generate Markdown in **Docs** or practice explaining a file in **Interview**. **Risk** prioritizes review using callers and test signals. Its estimate cannot predict failures with certainty.
+
+Use **Workspaces** to save an IndexedDB snapshot including source, recent searches, answers and progress on this browser. Save again after changes. Delete sensitive snapshots on shared devices. **Connect** searches an open project alongside a saved one and highlights possible API links. **Handoff** exports notes and checked findings. Save the checked evidence before switching revisions, then recheck its surrounding lines against the newer index. Review moved, missing or ambiguous matches manually.
 
 ## DevIntel Help
 
-Open the robot button in the lower right. Quick help matches questions to a built-in product guide without a network request. Choose Gemini AI for free-form help with your own key. This sends the current page label, product guide, your question and up to three preceding AI exchanges to Google. DevIntel does not automatically attach repository contents or local help messages. Do not paste private material into chat.
+Open the robot button in the lower right. Quick help matches questions to a built-in product guide without a network request. Choose the AI tab for free-form help using your configured provider. It receives the current screen, workspace counts, product guide, your question and up to three preceding AI exchanges with that provider. DevIntel does not automatically attach repository contents or local help messages. Do not paste private material into chat.
 
 Minimize to keep the conversation while navigating. Clear cancels pending requests and removes the tab's help thread. Refreshing also clears it. Help chat is separate from exported search notes.
 
@@ -14,15 +20,15 @@ Minimize to keep the conversation while navigating. Clear cancels pending reques
 
 1. In **Add repository**, choose a branch or commit and optionally a subfolder such as backend/app. A blank branch uses HEAD. The commit link identifies the snapshot. Refreshing reimports that scope and clears session history.
 2. In **Impact**, select a file to inspect direct imports and potential downstream callers. Select an imported module to see direct and indirect callers. Select a caller to jump to its import line.
-3. Search a symbol, then check up to five excerpts for Gemini. Pinned GitHub links open the matching line on the indexed commit. Export notes before switching repositories.
+3. Search a symbol, then check up to five excerpts for your model. Pinned GitHub links open the matching line on the indexed commit. Export notes before switching repositories.
 
 Impact uses static import patterns and a breadth-first traversal with cycle detection. It covers common Python and relative JS/TS imports. Dynamic references, aliases, multiline imports and omitted files can produce missing or incorrect matches. Verify changes with the project's tests.
 
 ## What runs where
 
-The hosted React app performs keyword and identifier ranking inside your browser. GitHub imports resolve the default branch to a commit, read its recursive tree, then fetch up to 400 eligible files with six concurrent readers. The inclusive limit is 131,072 bytes (128 KiB) per file and 16 MiB total. Use Open files to select individual local files. GitHub tree and blob links work for simple branches. For branches containing slashes use the repository root URL with a separate revision and path. Oversized files are excluded. GitHub rate limits and CORS can also affect imports. Use a local source folder for a smaller scope.
+The hosted React app performs keyword and identifier ranking inside your browser. GitHub imports resolve the default branch to a commit, read its recursive tree, then fetch up to 400 eligible files with six concurrent readers. The inclusive limit is 131,072 bytes (128 KiB) per file and 16 MiB total. Enable Large project for up to 3,000 files of up to 512 KiB each and 48 MiB combined. Use Open files to select individual local files. GitHub tree and blob links work for simple branches. For branches containing slashes use the repository root URL with a separate revision and path. Oversized files are excluded. GitHub rate limits and CORS can also affect imports. Use a local source folder for a smaller scope.
 
-Search does not require credentials. For optional generation, enter your own Gemini key. The app sends the task, paths and up to five checked code excerpts directly to Google only when you click the Gemini action with a key set. Check for sensitive content first. Filename filtering cannot detect all secrets. The key and the last 25 searches are held in memory. The key survives repository switches until removed or the tab reloads. Exported notes can contain code.
+Search does not require credentials. On Render, Gemini, OpenAI and Claude requests pass through DevIntel with your provider key. Review the question, paths and up to five selected excerpts before sending. Keys stay in tab memory until disconnected or reloaded. Ollama connects directly from the browser to 127.0.0.1:11434 and requires an installed model and permission for the site origin. Filename filtering cannot detect all secrets. Exported notes can contain code.
 
 ## Run the standalone UI locally
 
@@ -76,6 +82,7 @@ See http://127.0.0.1:8000/docs. Use a fresh UUIDv4 in X-DevIntel-Session-ID for 
 | --- | --- |
 | GET /api/health | Checks the database and reports current worker activity and pending writes |
 | POST /api/ingest | Send repo_url. Resolves public GitHub HEAD and builds or restores a commit-specific index |
+| POST /api/assistant | Answer product questions from guide, screen context and conversation without saving to history |
 | POST /api/search | Send q. Returns ranked excerpts and line ranges without Gemini |
 | POST /api/query | Send q and optional save. Retrieves from the current index and calls Gemini |
 | POST /api/debug | Send error, optional code and save. Returns answer and legacy result |
