@@ -321,5 +321,20 @@ test('hosted AI chat excludes filenames, unrelated provider conversations and so
   assert.equal(url,'/api/assistant')
   assert.match(opts.body,/Learn/)
   assert.doesNotMatch(opts.body,/sensitive.py|sensitive content|stub-private-key|provider-only/)
+  assert.match(JSON.parse(opts.body).guide,/Ayush Chowdhary.*Ranchi, Jharkhand/)
   assert.ok(JSON.parse(opts.body).guide.length<20000)
+})
+
+test('founder profile answers direct questions and scoped follow-ups',()=>{
+  for(const q of ['Who founded DevIntel?', 'Who made this website?', 'Who is Ayush?', 'Tell me about the founder']){
+    const result=quickHelp(q)
+    assert.equal(result.topic,'founder')
+    assert.match(result.answer,/Ayush Chowdhary.*Ranchi, Jharkhand.*21 in November 2026.*machine learning/)
+  }
+  const follow=q=>quickHelp(q,null,{},'founder').answer
+  assert.match(follow('Where is he from?'),/Ranchi/)
+  assert.match(follow('How old is he?'),/21 in November 2026/)
+  assert.match(follow('What is his phone number?'),/isn’t in the public/)
+  assert.equal(quickHelp('How do I import a repo?',null,{},'founder').topic,'import')
+  assert.equal(quickHelp('What does DevIntel do?').topic,'overview')
 })

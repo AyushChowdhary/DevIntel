@@ -1,6 +1,8 @@
 import {request,serverEnabled} from './server.js'
 // The same product guide powers local recommendations and model-assisted answers.
+const founderBio = 'Ayush Chowdhary is the founder and developer of DevIntel. He’s from Ranchi, Jharkhand, India, and was 21 in November 2026. His interests include software engineering, machine learning and generative AI. He built DevIntel to help developers understand unfamiliar codebases, trace bugs and check AI answers against source code.'
 const topics = {
+  founder: ['Who created DevIntel?', founderBio],
   account: ['Do I need an account?', 'You can start without signing in. Saved workspaces live in this browser on this device. To move findings to another device, export Markdown from History or Handoff and open the repository there. Cloud models use your own provider account.', 'Workspaces'],
   overview: ['What does DevIntel do?', 'DevIntel helps you understand a project before changing it. Import a public GitHub link or local files, search for a symbol, and open its source. Studio guides you through the architecture, learning, debugging and review. You can explore without a key.','Overview'],
   map: ['How do I read the architecture map?', 'Open Studio → Map. Pick a focus file. Imported by shows files that use it. Imports shows the files it depends on. Select a neighbor to follow it or Read source to inspect the code. Only resolvable Python and JS/TS imports are included.','Map'],
@@ -93,8 +95,23 @@ export function suggest(page,partial,issue,context={}) {
   return [...new Set([first,page==='Start'?'import':'next',page==='Start'?'cost':'status','models'])].slice(0,3)
     .map(id=>({id,question:topics[id][0]}))
 }
+function founderQuestion(text, previous) {
+  const direct = /\b(founders?|co-?founder|ayush(?: chowdhary)?)\b|\bwho (?:is |was |has )?(?:built|created|developed|made|founded|designed|runs|owns|behind|started) (?:devintel|you|this (?:site|website|app|tool|platform|software)|it)\b|\b(?:creator|developer|maker|owner) of (?:devintel|this (?:app|site|website))\b|devintel(?:’s|'s)? (?:creator|owner|developer)\b/.test(text)
+  const follow = previous==='founder' && /\b(he|him|his|hometown|age|how old|tell me more|background|where from|contact)\b/.test(text)
+  if(!direct && !follow) return
+  if(/\b(contact|e-?mail|phone|address|birthday|birth date|born|college|salary|family|lives?|linkedin)\b/.test(text))
+    return 'That detail isn’t in the public founder profile. I can tell you about Ayush Chowdhary’s hometown, interests or work on DevIntel.'
+  if(/\b(age|how old)\b/.test(text) && !/\b(from|hometown|background)\b/.test(text))
+    return 'Ayush Chowdhary was 21 in November 2026. His exact current age isn’t listed.'
+  if(/\b(hometown|where.*from|which city)\b/.test(text) && !/\b(age|how old)\b/.test(text))
+    return 'Ayush Chowdhary is from Ranchi, Jharkhand, India.'
+  return founderBio
+}
+
 export function quickHelp(question, topic, context={},previous) {
   const text=question.toLowerCase().trim()
+  const bio=!topic && founderQuestion(text,previous)
+  if(bio) return {answer:bio,topic:"founder"}
   let id=topic || rules.find(([,pattern])=>pattern.test(text))?.[0]
   const follow=!topic && /^(how|where|why|explain|tell me|show me).{0,12}(it|that|this|more|there)\??$/.test(text) && previous
   if(follow) id=previous
@@ -126,7 +143,7 @@ export async function askSupport({question,page,history,key,signal,provider='Gem
   const {files,languages,selected,checked,saved,tool,skipped,large}=context
   const summary='Current page: '+page+' '+JSON.stringify({files,languages,selected,checked,saved,tool,skipped,large,provider})
   const conversation=turns.map(t=>t.role+': '+t.parts[0].text).join('\n')
-  const instruction='You are DevIntel Help. Answer any question about this website using the product guide, current page, and conversation. Speak the user’s language. Give precise steps, explain concepts, ask for clarification when needed. Use plain text. Never ask for credentials, claim to see code, or invent actions, pricing, or features. '+summary+' Product guide:\n'+guide
+  const instruction='You are DevIntel Help. Answer any question about this website using the product guide, current page, and conversation. Speak the user’s language. Only discuss the founder when asked. Use only the public founder profile and keep the age dated. Never infer personal details. Give precise steps, explain concepts, ask for clarification when needed. Use plain text. Never ask for credentials, claim to see code, or invent actions, pricing, or features. '+summary+' Product guide:\n'+guide
   if(provider==='Ollama'){
     const result=await fetch('http://127.0.0.1:11434/api/chat',{method:'POST',signal,redirect:'error',credentials:'omit',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({model,stream:false,messages:[
