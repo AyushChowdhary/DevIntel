@@ -8,9 +8,9 @@ export default function Start({busy,error,loadURL,chooseFolder,input}) {
     <div className="identity">
       <Terrain name="DevIntel"/>
       <Daybreak/>
-      <div className="eyebrow">DEVINTEL / CODE EXPLORER</div>
-      <h1>Explore your<br/>codebase<span>.</span></h1>
-      <p>Trace imports, find definitions and ask questions with source references.</p>
+      <div className="eyebrow">GITHUB CODE SEARCH / CODE REVIEW</div>
+      <h1>DevIntel</h1>
+      <p>Search GitHub repositories or local folders, trace imports and compare commits. Ask AI questions with source references.</p>
     </div>
     <form className="composer" onSubmit={event=>{
       event.preventDefault()
