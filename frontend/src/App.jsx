@@ -20,9 +20,9 @@ import {ThemeSwitch, Daybreak} from './Appearance';
 import Terrain from './Terrain';
 import Changes, {Find} from './Changes';
 import Impact from './Impact';
-import {permalink} from './graph.js';
+import Results from './Results.jsx'
 import React, { useState, useEffect, useRef } from 'react';
-const Markdown = React.lazy(() => import('react-markdown'));
+
 import Start from './Start';
 import { folder, github, rank, ask, language } from './workspace';
 
@@ -271,7 +271,7 @@ export default function App() {
       const result = provider==='Ollama' ? await localAnswer(model,current.mode+' — '+current.q,hits) : serverEnabled
         ? await selectedAnswer(key,current,hits,save,provider,model)
         : {answer:await ask(key,current.mode+' — '+current.q,hits)};
-      const updated = { ...current, warning:undefined, sources:undefined, cited:undefined, provider,model, used:hits.map(h=>h.file.path), ...result };
+      const updated = { ...current, generatedAt:Date.now(), warning:undefined, sources:undefined, cited:undefined, provider,model, used:hits.map(h=>h.file.path), ...result };
       setHistory(h => h.map(item => (item.id === updated.id ? updated : item)));
       setCurrent(c => (c?.id === updated.id ? updated : c));
     } catch (e) {
@@ -430,7 +430,7 @@ export default function App() {
               {repo.skippedFiles.map(path=><p key={path}>{path}</p>)}
             </details>
           )}
-          {['Overview', 'Search'].includes(page) && (
+          {page==='Overview' && (
             <>
               <section className="hero">
                 <form
@@ -505,83 +505,15 @@ export default function App() {
             </>
           )}
           {page === 'Search' && current && (
-            <section className="panel results">
-              <header>
-                <h3>{current.hits.length} matching files</h3>
-                {current.hits.length > 0 && (
-                  <button
-                    className="primary"
-                    disabled={!!busy || !current.selected.length}
-                    onClick={generate}
-                  >
-                    <Icon name="AI" />
-                    {busy || current.mode + ' ' + provider}
-                  </button>
-                )}
-              </header>
-              <p>{current.q}</p>
-              {current.answer&&<div className="review-tools">{['Verify','Debate','Podcast'].map(t=><button key={t} className="outline" onClick={()=>{setTool(t);go('Studio')}}>{t}</button>)}</div>}
-              {serverEnabled && <>
-                <label hidden={provider==='Ollama'} className="context-choice"><input type="checkbox" checked={save}
-                  disabled={!!busy} onChange={e=>setSave(e.target.checked)}/>
-                  Save answers for this project for up to 7 days (server restarts may clear them)
-                </label>
-                {current.warning && <p role="status">{current.warning}</p>}
-                {current.sources?.map(s=><button key={s.id} className="link"
-                  onClick={()=>view(current.hits.find(h=>h.file.path===s.file))}>
-                  [{s.id}] {s.file} · L{s.line}
-                </button>)}
-              </>}
-              {current.answer && (
-                <div className="answer"><small>{current.provider || 'Gemini'} · {current.model || 'Default model'}</small>
-                  <React.Suspense fallback={<p>Formatting answer…</p>}>
-                  <Markdown
-                    skipHtml
-                    disallowedElements={['img', 'a']}
-                    unwrapDisallowed
-                  >
-                    {current.answer}
-                  </Markdown>
-                  </React.Suspense>
-                </div>
-              )}
-              {current.hits.length === 0 ? (
-                <p>Try a filename, function name or a shorter keyword.</p>
-              ) : (
-                <p>
-                  {current.selected.length}/5 excerpts selected. {provider==='Ollama'?'Sent to your local Ollama instance.':('Only send excerpts you trust to '+provider+'.')}
-                  {current.used && <span>Last answer used {current.used.join(', ')}</span>}
-                </p>
-              )}
-              {current.hits.slice(0,cap).map(({ file, line, snippet,origin }, i) => (
-                <div className="hit" key={file.path}>
-                <label className="context-choice"><input type="checkbox" aria-label={'Include '+file.path}
-                  checked={current.selected.includes(file.path)}
-                  disabled={!!busy || (current.selected.length===5 && !current.selected.includes(file.path))}
-                  onChange={()=>toggle(file.path)}/>Use</label>
-                <details open={i === 0}>
-                  <summary>
-                    {file.path} · L{line}
-                  </summary>
-                  <pre>{snippet}</pre>
-                  <button
-                    className="outline"
-                    onClick={() => view({ file, line })}
-                  >
-                    Open file
-                  </button>
-                  <label className="review-mark">
-                    <input type="checkbox" checked={progress.checked.some(x=>x.id===current.id+':'+file.path)}
-                      onChange={e=>{
-                        const id=current.id+':'+file.path
-                        update({checked:e.target.checked?[...progress.checked,{id,file,line,question:current.q}]:progress.checked.filter(x=>x.id!==id)})
-                      }}/>Checked for handoff
-                  </label>
-                  {repo.sha && !origin && <a target="_blank" rel="noreferrer" href={permalink(repo,file.path,line)}>GitHub ↗</a>}
-                </details></div>
-              ))}
-              {current.hits.length>cap && <button className="outline" onClick={()=>setCap(cap+50)}>More matches</button>}
-            </section>
+            <ToolBoundary back={()=>go('Overview')}>
+              <Results error={!modal?error:''} key={current.id} {...{current,repo,provider,view,busy,save,setSave,generate,cap,toggle,progress,update}}
+                more={()=>setCap(cap+50)}
+                edit={fresh=>{
+                  setQuery(fresh?'':current.q);setMode(fresh?'Ask':current.mode);go('Overview');warn('')
+                  requestAnimationFrame(()=>{input.current?.focus();input.current?.scrollIntoView({block:'center'})})
+                }}
+                launch={t=>{setTool(t);go('Studio');window.scrollTo(0,0)}}/>
+            </ToolBoundary>
           )}
           {['Files', 'Overview'].includes(page) && (
             <div className={page === 'Overview' ? 'grid' : ''}>
@@ -665,8 +597,9 @@ export default function App() {
                   onClick={() => {
                     setQuery(h.q);
                     setMode(h.mode);
-                    setCurrent(h);
+                    setCurrent(h);warn('');
                     go('Search');
+                    requestAnimationFrame(()=>document.querySelector('.results')?.scrollIntoView({block:'start'}))
                   }}
                 >
                   <Icon name="History" />

@@ -1,4 +1,5 @@
 import React, {useState} from 'react'
+import {AnswerBody,Copy} from './Answer.jsx'
 import {request} from './server'
 
 export default function Saved(){
@@ -22,11 +23,11 @@ export default function Saved(){
     </header>
     <p>Across projects in this tab, for up to seven days. Server restarts can clear saved data. Closing the tab can remove access.</p>
     {status && <p role="status">{status}</p>}
-    {rows.map(row=><details key={row.request_id}>
+    {rows.map(row=><details className="di-saved" key={row.request_id}>
       <summary>{row.question}</summary>
-      <p style={{whiteSpace:'pre-wrap'}}>{row.answer}</p>
+      <Copy value={row.answer} label="Copy answer"/><AnswerBody text={row.answer}/>
       {row.warning&&<p>{row.warning}</p>}
-      {row.sources.map(s=><p key={s.id}>[{s.id}] {s.file} · L{s.line}</p>)}
+      {row.sources?.map(s=><p key={s.id}>[{s.id}] {s.file} · L{s.line}</p>)}
     </details>)}
     {!!rows.length && rows.length%25===0 && <button disabled={loading} onClick={()=>load(false,rows.at(-1).cursor)}>Older answers</button>}
   </section>

@@ -11,6 +11,8 @@ Answer only from the provided excerpts. State assumptions and missing informatio
 Cite each code claim with the supplied numeric source ID in square brackets, e.g. [1].
 Never invent paths or line numbers. If evidence is insufficient, explain what is missing.
 For debugging give a probable cause, a minimal fix and a verification step.
+For suggested edits, put the file path above a fenced diff block when the original lines are
+available. Otherwise label examples with their language. Keep citations outside code.
 For reviews prioritize concrete issues and tests. Be concise and finish the answer."""
 
 
