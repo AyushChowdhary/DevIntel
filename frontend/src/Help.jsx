@@ -28,11 +28,29 @@ export default function Help({page, apiKey, partial, issue, modal, navigate}) {
     controller.current=null
   },[])
   useEffect(()=>{
-    if(open && !modal) box.current?.focus({preventScroll:true})
+    if(open && !modal && !window.matchMedia('(max-width:680px), (pointer:coarse)').matches) box.current?.focus({preventScroll:true})
   },[open,modal])
   useEffect(()=>{
     if(log.current) log.current.scrollTop=log.current.scrollHeight
   },[messages,open,modal,pending])
+
+  // Keep the chat composer inside the visible area above mobile keyboards.
+  useEffect(()=>{
+    if (!open || modal || !window.visualViewport) return
+    const viewport = window.visualViewport
+    const dock = launcher.current.parentElement
+    function position() {
+      dock.style.setProperty('--visible-height', viewport.height+'px')
+      dock.style.setProperty('--visible-top', viewport.offsetTop+'px')
+    }
+    position()
+    viewport.addEventListener('resize',position)
+    viewport.addEventListener('scroll',position)
+    return ()=>{
+      viewport.removeEventListener('resize',position)
+      viewport.removeEventListener('scroll',position)
+    }
+  },[open,modal])
 
   function clear() {
     controller.current?.abort()

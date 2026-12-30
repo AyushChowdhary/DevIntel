@@ -88,6 +88,15 @@ export default function App() {
   const [filter, setFilter] = useState('');
   const [history, setHistory] = useState([]);
   const [current, setCurrent] = useState(null);
+  const [wrapChoice, setWrap] = useState(null);
+  const [narrow, setNarrow] = useState(()=>window.matchMedia('(max-width: 900px)').matches);
+  useEffect(()=>{
+    const media = window.matchMedia('(max-width: 900px)');
+    const resize = () => setNarrow(media.matches);
+    media.addEventListener('change',resize);
+    return ()=>media.removeEventListener('change',resize);
+  },[]);
+  const wrap = wrapChoice ?? narrow;
   const [source, open] = useState(null);
   const [busy, wait] = useState('');
   const [error, warn] = useState('');
@@ -147,6 +156,10 @@ export default function App() {
   }
   function search(q) {
     if (!q.trim()) return;
+    if (window.matchMedia('(max-width: 680px)').matches) {
+      input.current?.blur();
+      requestAnimationFrame(()=>document.querySelector('.results')?.scrollIntoView({block:'start'}));
+    }
     const hits = rank(files, q);
     const result = { q, mode, hits, selected: hits.slice(0,5).map(h=>h.file.path), id: crypto.randomUUID() };
     setHistory(h => [result, ...h].slice(0, 25));
@@ -183,6 +196,7 @@ export default function App() {
     }
   }
   function view(hit) {
+    setWrap(null);
     open(hit);
     show('Source');
     requestAnimationFrame(() =>
@@ -227,12 +241,13 @@ export default function App() {
           DevIntel
         </strong>
 
-        {files.length>0 && <nav>
+        {files.length>0 && <nav aria-label="Workspace">
           {['Overview', 'Files', 'Impact', 'Changes', 'History'].map(name => (
             <button
               key={name}
-              className={page === name ? 'active' : ''}
-              onClick={() => go(name)}
+              aria-current={(page === 'Search' ? 'Overview' : page) === name ? 'page' : undefined}
+              className={(page === 'Search' ? 'Overview' : page) === name ? 'active' : ''}
+              onClick={() => {go(name);window.scrollTo(0,0)}}
             >
               <Icon name={name} />
               {name}
@@ -248,7 +263,8 @@ export default function App() {
 
           </button>
           {files.length>0 && <button
-            className="primary"
+            aria-label="Add repository"
+            className="primary add-repo"
             disabled={!!busy}
             onClick={() => {
               warn('');
@@ -256,7 +272,7 @@ export default function App() {
             }}
           >
             <Icon name="Add" />
-            Add repository
+            <span>Add repository</span>
           </button>}
         </div>
       </aside>
@@ -317,7 +333,7 @@ export default function App() {
                   }}
                 >
                   <Icon name="Search" size={21}/><textarea
-                    aria-label="Question"
+                    aria-label="Question" enterKeyHint="search" autoCapitalize="none"
                     ref={input}
                     value={query}
                     maxLength={2000}
@@ -577,7 +593,7 @@ export default function App() {
               >
                 <p>Public GitHub URL</p>
                 <input
-                  name="url"
+                  name="url" type="url" autoCapitalize="none" autoCorrect="off" spellCheck={false}
                   required
                   placeholder="https://github.com/owner/repository"
                 />
@@ -641,17 +657,23 @@ export default function App() {
             </form>
           )}
           {modal === 'Source' && (
-            <pre>
+            <>
+            <label className="wrap-option">
+              <input type="checkbox" checked={wrap} onChange={e=>setWrap(e.target.checked)}/>
+              Wrap lines
+            </label>
+            <pre className={wrap?'source wrapped':'source'} tabIndex={0}>
               {source.file.text.split('\n').map((s, i) => {
                 const Tag = i + 1 === source.line ? 'mark' : 'div';
                 return (
                   <Tag key={i}>
                     <small>{i + 1}</small>
-                    {s}
+                    <span>{s}</span>
                   </Tag>
                 );
               })}
             </pre>
+            </>
           )}
         </Modal>
       )}

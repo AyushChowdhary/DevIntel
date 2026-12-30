@@ -83,7 +83,6 @@
   .bottom .key-control {padding:8px}
 }
 @media (max-width:390px) {
-  body .bottom .primary svg {display:none}
   body aside {padding-inline:2%;gap:3px}
   .bottom button.appearance {width:60px;padding-inline:6px}
 }

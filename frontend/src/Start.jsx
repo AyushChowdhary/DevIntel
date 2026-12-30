@@ -19,15 +19,15 @@ export default function Start({busy,error,loadURL,chooseFolder,input}) {
     }}>
       <label htmlFor="start-url">Public GitHub repository</label>
       <div className="import-line">
-        <input id="start-url" ref={input} name="url" type="url" required autoComplete="off"
+        <input id="start-url" ref={input} name="url" type="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="go" required autoComplete="off"
           placeholder="https://github.com/owner/repository" disabled={!!busy}/>
         <button className="primary" disabled={!!busy}>Index repository <span aria-hidden>→</span></button>
       </div>
       <details>
         <summary>Branch, commit or subfolder</summary>
         <div className="import-line">
-          <input name="ref" aria-label="Branch or commit" placeholder="Default branch" maxLength={150}/>
-          <input name="scope" aria-label="Subfolder" placeholder="Subfolder (optional)" maxLength={300}/>
+          <input name="ref" autoCapitalize="none" autoCorrect="off" aria-label="Branch or commit" placeholder="Default branch" maxLength={150}/>
+          <input name="scope" autoCapitalize="none" autoCorrect="off" aria-label="Subfolder" placeholder="Subfolder (optional)" maxLength={300}/>
         </div>
       </details>
       {error && <p role="alert">{error}</p>}
